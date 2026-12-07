@@ -233,6 +233,7 @@ const el = {
 
   chatPane: document.getElementById("chat-pane"),
   chatScroll: document.getElementById("chat-scroll"),
+  scrollBottomBtn: document.getElementById("scroll-bottom-btn"),
   welcomeView: document.getElementById("welcome-view"),
   messagesList: document.getElementById("messages-list"),
 
@@ -1987,8 +1988,9 @@ function renderToolCardHtml(tc) {
           .join("")}</div>`
       : "";
 
+  const isOpen = typeof tc.userOpen === "boolean" ? tc.userOpen : tc.status === "running";
   return `
-    <details class="tool-card" data-tool-id="${escapeHtml(tc.toolCallId)}" ${tc.status === "running" ? "open" : ""}>
+    <details class="tool-card" data-tool-id="${escapeHtml(tc.toolCallId)}" ${isOpen ? "open" : ""}>
       <summary class="tool-summary">
         <span class="tool-summary-left">
           <span class="tool-glyph mono">${escapeHtml(getToolGlyph(tc.name))}</span>
@@ -2063,17 +2065,19 @@ function renderTurnHtml(turn) {
 
   const thinkingElapsed = turn.thinkingElapsedMs ? ` · ${formatDuration(turn.thinkingElapsedMs)}` : "";
   const thinkingTokEst = turn.thinking ? `~${Math.max(1, Math.round(turn.thinking.length / 4))} tok` : "";
+  const thinkingLabel = `${turn.streaming && !turn.text ? "Reasoning..." : "Reasoning"}${thinkingElapsed}`;
+  const thinkingMeta = `${thinkingTokEst} · ${turn.thinking ? turn.thinking.length : 0} chars`;
   const thinkingHtml = turn.thinking
     ? `
-      <details class="thinking-card" ${turn.thinkingCollapsed ? "" : "open"}>
+      <details class="thinking-card" data-thinking-turn="${escapeHtml(turn.id)}" ${turn.thinkingCollapsed ? "" : "open"}>
         <summary class="thinking-summary">
           <span class="thinking-title-left">
             <svg class="thinking-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none">
               <path d="M4.2 2.5L7.8 6L4.2 9.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
-            <span>${turn.streaming && !turn.text ? "Reasoning..." : "Reasoning"}${thinkingElapsed}</span>
+            <span class="thinking-title-text">${escapeHtml(thinkingLabel)}</span>
           </span>
-          <span class="muted-sm mono">${thinkingTokEst} · ${turn.thinking.length} chars</span>
+          <span class="muted-sm mono thinking-meta-text">${escapeHtml(thinkingMeta)}</span>
         </summary>
         <div class="thinking-body mono">${escapeHtml(turn.thinking)}</div>
       </details>
@@ -2114,54 +2118,305 @@ function renderTurnHtml(turn) {
             ${!turn.streaming && turn.text ? `<button type="button" class="btn-ghost-xs msg-hover-bar js-copy-turn-md" data-turn-id="${escapeHtml(turn.id)}" title="Copy Markdown response">Copy MD</button>` : ""}
           </span>
         </div>
-        ${thinkingHtml}
-        ${toolsHtml}
-        ${bodyHtml}
-        ${errHtml}
-        ${footerHtml}
+        <div class="turn-thinking-slot">${thinkingHtml}</div>
+        <div class="turn-tools-slot">${toolsHtml}</div>
+        <div class="turn-body-slot">${bodyHtml}</div>
+        <div class="turn-error-slot">${errHtml}</div>
+        <div class="turn-footer-slot">${footerHtml}</div>
       </article>
     </div>
   `;
 }
 
-let renderScheduled = false;
-function scheduleRenderMessages(scrollToBottom = true) {
-  if (renderScheduled) return;
-  renderScheduled = true;
-  requestAnimationFrame(() => {
-    renderScheduled = false;
-    renderAllMessages(scrollToBottom);
-  });
+// ---------------------------------------------------------------------------
+// Smart Sticky Scroll & Incremental In-Place Turn Patching
+// ---------------------------------------------------------------------------
+let chatPinnedToBottom = true;
+let lastProgrammaticScrollTop = -1;
+let renderTimer = null;
+let renderRafId = null;
+let pendingScrollToBottom = false;
+let lastRenderAt = 0;
+const STREAM_RENDER_INTERVAL_MS = 48;
+
+function isChatNearBottom(threshold = 72) {
+  const sc = el.chatScroll;
+  if (!sc) return true;
+  return sc.scrollHeight - sc.scrollTop - sc.clientHeight <= threshold;
 }
 
-function renderAllMessages(scrollToBottom = false) {
-  updateEmptyStateVisibility();
-  const openDetails = new Set();
-  for (const det of el.messagesList.querySelectorAll("details[open]")) {
-    const turnId = det.closest("[data-turn-id]")?.dataset.turnId;
-    const toolId = det.dataset.toolId;
-    if (toolId) openDetails.add(`tool:${toolId}`);
-    else if (turnId && det.classList.contains("thinking-card")) openDetails.add(`think:${turnId}`);
+function updateScrollBottomBtn() {
+  if (!el.scrollBottomBtn || !el.chatScroll) return;
+  const hasOverflow = el.chatScroll.scrollHeight > el.chatScroll.clientHeight + 90;
+  const shouldShow = !chatPinnedToBottom && hasOverflow && appState.turns.length > 0;
+  el.scrollBottomBtn.classList.toggle("hidden", !shouldShow);
+}
+
+function scrollChatToBottom(force = false) {
+  if (!el.chatScroll) return;
+  if (force) chatPinnedToBottom = true;
+  if (!chatPinnedToBottom) {
+    updateScrollBottomBtn();
+    return;
+  }
+  el.chatScroll.scrollTop = el.chatScroll.scrollHeight;
+  lastProgrammaticScrollTop = el.chatScroll.scrollTop;
+  updateScrollBottomBtn();
+}
+
+function createElementFromHtml(html) {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = html.trim();
+  return tpl.content.firstElementChild;
+}
+
+function setDetailsOpenProgrammatically(det, openVal) {
+  if (!det || det.open === openVal) return;
+  det.dataset.progOpen = openVal ? "1" : "0";
+  det.open = openVal;
+}
+
+function patchToolCardElement(existingDet, tc) {
+  const freshDet = createElementFromHtml(renderToolCardHtml(tc));
+  if (!freshDet) return;
+  const oldPreview = existingDet.querySelector(".tool-args-preview");
+  const newPreview = freshDet.querySelector(".tool-args-preview");
+  if (oldPreview && newPreview && oldPreview.textContent !== newPreview.textContent) {
+    oldPreview.textContent = newPreview.textContent;
+  }
+  const oldRight = existingDet.querySelector(".tool-summary-right");
+  const newRight = freshDet.querySelector(".tool-summary-right");
+  if (oldRight && newRight && oldRight.innerHTML !== newRight.innerHTML) {
+    oldRight.innerHTML = newRight.innerHTML;
+  }
+  const oldBody = existingDet.querySelector(".tool-body");
+  const newBody = freshDet.querySelector(".tool-body");
+  if (oldBody && newBody && oldBody.innerHTML !== newBody.innerHTML) {
+    oldBody.innerHTML = newBody.innerHTML;
+  }
+  if (typeof tc.userOpen === "boolean") {
+    setDetailsOpenProgrammatically(existingDet, tc.userOpen);
+  }
+}
+
+function patchAssistantRow(row, turn) {
+  const headRight = row.querySelector(".msg-assistant-head-right");
+  if (headRight) {
+    const nextHeadHtml = `${turn.streaming ? `<span class="streaming-badge mono">Streaming...</span>` : ""}${!turn.streaming && turn.text ? `<button type="button" class="btn-ghost-xs msg-hover-bar js-copy-turn-md" data-turn-id="${escapeHtml(turn.id)}" title="Copy Markdown response">Copy MD</button>` : ""}`;
+    if (headRight.dataset.renderKey !== nextHeadHtml) {
+      headRight.dataset.renderKey = nextHeadHtml;
+      headRight.innerHTML = nextHeadHtml;
+    }
   }
 
-  el.messagesList.innerHTML = appState.turns.map(renderTurnHtml).join("");
+  const thinkSlot = row.querySelector(".turn-thinking-slot");
+  if (thinkSlot) {
+    if (turn.thinking) {
+      const thinkingElapsed = turn.thinkingElapsedMs ? ` · ${formatDuration(turn.thinkingElapsedMs)}` : "";
+      const thinkingTokEst = `~${Math.max(1, Math.round(turn.thinking.length / 4))} tok`;
+      const thinkingLabel = `${turn.streaming && !turn.text ? "Reasoning..." : "Reasoning"}${thinkingElapsed}`;
+      const thinkingMeta = `${thinkingTokEst} · ${turn.thinking.length} chars`;
 
-  for (const row of el.messagesList.querySelectorAll("[data-turn-id]")) {
-    const turn = appState.turns.find((t) => t.id === row.dataset.turnId);
-    if (!turn || turn.streaming) continue;
-    const thinkEl = row.querySelector(".thinking-card");
-    if (thinkEl && openDetails.has(`think:${turn.id}`)) {
-      thinkEl.setAttribute("open", "");
+      let thinkDet = thinkSlot.querySelector("details.thinking-card");
+      if (!thinkDet) {
+        thinkDet = createElementFromHtml(`
+          <details class="thinking-card" data-thinking-turn="${escapeHtml(turn.id)}" ${turn.thinkingCollapsed ? "" : "open"}>
+            <summary class="thinking-summary">
+              <span class="thinking-title-left">
+                <svg class="thinking-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none">
+                  <path d="M4.2 2.5L7.8 6L4.2 9.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <span class="thinking-title-text">${escapeHtml(thinkingLabel)}</span>
+              </span>
+              <span class="muted-sm mono thinking-meta-text">${escapeHtml(thinkingMeta)}</span>
+            </summary>
+            <div class="thinking-body mono"></div>
+          </details>
+        `);
+        thinkSlot.innerHTML = "";
+        thinkSlot.appendChild(thinkDet);
+      }
+
+      const titleEl = thinkDet.querySelector(".thinking-title-text");
+      if (titleEl && titleEl.textContent !== thinkingLabel) titleEl.textContent = thinkingLabel;
+      const metaEl = thinkDet.querySelector(".thinking-meta-text");
+      if (metaEl && metaEl.textContent !== thinkingMeta) metaEl.textContent = thinkingMeta;
+
+      const bodyEl = thinkDet.querySelector(".thinking-body");
+      if (bodyEl && bodyEl.textContent !== turn.thinking) {
+        const wasBodyPinned = bodyEl.scrollHeight - bodyEl.scrollTop - bodyEl.clientHeight <= 28;
+        bodyEl.textContent = turn.thinking;
+        if (thinkDet.open && wasBodyPinned && turn.streaming) {
+          bodyEl.scrollTop = bodyEl.scrollHeight;
+        }
+      }
+
+      const desiredOpen = !turn.thinkingCollapsed;
+      if (thinkDet.open !== desiredOpen) {
+        setDetailsOpenProgrammatically(thinkDet, desiredOpen);
+      }
+    } else if (thinkSlot.childElementCount > 0) {
+      thinkSlot.innerHTML = "";
     }
-    for (const det of row.querySelectorAll(".tool-card[data-tool-id]")) {
-      if (openDetails.has(`tool:${det.dataset.toolId}`)) {
-        det.setAttribute("open", "");
+  }
+
+  const toolsSlot = row.querySelector(".turn-tools-slot");
+  if (toolsSlot) {
+    const toolCalls = Array.isArray(turn.toolCalls) ? turn.toolCalls : [];
+    const wantedIds = new Set(toolCalls.map((tc) => tc.toolCallId));
+    for (const child of Array.from(toolsSlot.children)) {
+      if (!wantedIds.has(child.dataset.toolId)) child.remove();
+    }
+    for (const tc of toolCalls) {
+      const existing = toolsSlot.querySelector(`details.tool-card[data-tool-id="${CSS.escape(tc.toolCallId)}"]`);
+      if (existing) {
+        patchToolCardElement(existing, tc);
+      } else {
+        const created = createElementFromHtml(renderToolCardHtml(tc));
+        if (created) toolsSlot.appendChild(created);
+      }
+    }
+  }
+
+  const bodySlot = row.querySelector(".turn-body-slot");
+  if (bodySlot) {
+    const prevText = bodySlot.dataset.rawText ?? "";
+    const nextText = turn.text || "";
+    if (prevText !== nextText) {
+      bodySlot.dataset.rawText = nextText;
+      if (nextText) {
+        let mdEl = bodySlot.querySelector(".md-body");
+        if (!mdEl) {
+          mdEl = document.createElement("div");
+          mdEl.className = "md-body";
+          bodySlot.innerHTML = "";
+          bodySlot.appendChild(mdEl);
+        }
+        mdEl.innerHTML = renderMarkdown(nextText, turn.id);
+      } else {
+        bodySlot.innerHTML = "";
+      }
+    }
+  }
+
+  const errSlot = row.querySelector(".turn-error-slot");
+  if (errSlot) {
+    const nextErr = turn.errorMessage || "";
+    if ((errSlot.dataset.rawErr ?? "") !== nextErr) {
+      errSlot.dataset.rawErr = nextErr;
+      errSlot.innerHTML = nextErr ? `<div class="msg-error-box">${escapeHtml(nextErr)}</div>` : "";
+    }
+  }
+
+  const footerSlot = row.querySelector(".turn-footer-slot");
+  if (footerSlot) {
+    const usageOut = turn.usage?.output || turn.estimatedTokens || 0;
+    const speedPart =
+      turn.speedTokPerSec > 0
+        ? `${turn.speedTokPerSec} tok/s${turn.speedEstimated ? " (est.)" : " (measured)"}`
+        : "";
+    const durPart = turn.durationMs > 0 ? formatDuration(turn.durationMs) : "";
+    const tokPart = usageOut > 0 ? `${usageOut} tokens${turn.usage?.output ? "" : " (est.)"}` : "";
+    const metaParts = [speedPart, tokPart, durPart].filter(Boolean).join(" · ");
+    const footerHtml =
+      metaParts && !turn.streaming
+        ? `<div class="msg-footer mono"><span>${escapeHtml(metaParts)}</span><span>${escapeHtml(appState.activeModel?.id || "qwen4-35b-a3b")}</span></div>`
+        : "";
+    if ((footerSlot.dataset.renderKey ?? "") !== footerHtml) {
+      footerSlot.dataset.renderKey = footerHtml;
+      footerSlot.innerHTML = footerHtml;
+    }
+  }
+}
+
+function flushScheduledRender() {
+  if (renderTimer) {
+    clearTimeout(renderTimer);
+    renderTimer = null;
+  }
+  if (renderRafId) {
+    cancelAnimationFrame(renderRafId);
+    renderRafId = null;
+  }
+  const shouldScroll = pendingScrollToBottom;
+  pendingScrollToBottom = false;
+  lastRenderAt = performance.now();
+  renderAllMessages(shouldScroll, false);
+}
+
+function scheduleRenderMessages(scrollToBottom = true, immediate = false) {
+  pendingScrollToBottom = pendingScrollToBottom || scrollToBottom;
+  if (immediate) {
+    if (renderTimer) {
+      clearTimeout(renderTimer);
+      renderTimer = null;
+    }
+    if (!renderRafId) {
+      renderRafId = requestAnimationFrame(flushScheduledRender);
+    }
+    return;
+  }
+  if (renderTimer || renderRafId) return;
+  const elapsed = performance.now() - lastRenderAt;
+  if (elapsed >= STREAM_RENDER_INTERVAL_MS) {
+    renderRafId = requestAnimationFrame(flushScheduledRender);
+  } else {
+    renderTimer = setTimeout(() => {
+      renderTimer = null;
+      if (!renderRafId) {
+        renderRafId = requestAnimationFrame(flushScheduledRender);
+      }
+    }, Math.max(8, STREAM_RENDER_INTERVAL_MS - elapsed));
+  }
+}
+
+function renderAllMessages(scrollToBottom = false, forceFullRebuild = false) {
+  updateEmptyStateVisibility();
+
+  if (forceFullRebuild || appState.turns.length === 0) {
+    el.messagesList.innerHTML = "";
+  }
+
+  const wantedTurnIds = new Set(appState.turns.map((t) => t.id));
+  const existingRows = new Map();
+  for (const child of Array.from(el.messagesList.children)) {
+    const tid = child.dataset?.turnId;
+    if (!tid || !wantedTurnIds.has(tid)) {
+      child.remove();
+    } else {
+      existingRows.set(tid, child);
+    }
+  }
+
+  for (const turn of appState.turns) {
+    const existing = existingRows.get(turn.id);
+    if (!existing) {
+      const row = createElementFromHtml(renderTurnHtml(turn));
+      if (row) {
+        if (turn.role === "assistant") {
+          const bodySlot = row.querySelector(".turn-body-slot");
+          if (bodySlot) bodySlot.dataset.rawText = turn.text || "";
+          const errSlot = row.querySelector(".turn-error-slot");
+          if (errSlot) errSlot.dataset.rawErr = turn.errorMessage || "";
+        }
+        el.messagesList.appendChild(row);
+      }
+    } else if (turn.role === "assistant") {
+      patchAssistantRow(existing, turn);
+    } else if (turn.role === "user") {
+      const textEl = existing.querySelector(".msg-user-text");
+      const { cleanedText } = parseDisplayUserText(turn.text || "");
+      const display = cleanedText || turn.text || "";
+      if (textEl && textEl.textContent !== display) {
+        textEl.textContent = display;
       }
     }
   }
 
   if (scrollToBottom) {
-    el.chatScroll.scrollTop = el.chatScroll.scrollHeight;
+    scrollChatToBottom(forceFullRebuild);
+  } else {
+    updateScrollBottomBtn();
   }
 }
 
@@ -2257,7 +2512,7 @@ function hydrateTurnsFromMessages(messages) {
     }
   }
 
-  renderAllMessages(true);
+  renderAllMessages(true, true);
   renderArtifactPanel();
 }
 
@@ -2365,21 +2620,18 @@ function handlePiEvent(record) {
         }
       } else if (ev.type === "text_start") {
         if (!turn.firstTokenAt) turn.firstTokenAt = Date.now();
-        if (turn.thinking && !turn.thinkingCollapsed) {
+        if (turn.thinking && !turn.thinkingUserToggled && !turn.thinkingCollapsed) {
           turn.thinkingCollapsed = true;
         }
       } else if (ev.type === "text_delta") {
         if (!turn.firstTokenAt) turn.firstTokenAt = Date.now();
-        if (turn.thinking && !turn.thinkingCollapsed) {
-          turn.thinkingCollapsed = true;
-        }
         turn.text += ev.delta || "";
       } else if (ev.type === "text_end") {
         if (typeof ev.content === "string") turn.text = ev.content;
         scanAndRegisterTurnArtifacts(turn, true);
       }
 
-      scheduleRenderMessages(true);
+      scheduleRenderMessages(true, ev.type === "text_end" || ev.type === "thinking_end");
       break;
     }
 
@@ -2400,7 +2652,7 @@ function handlePiEvent(record) {
 
       if (finalThinking) turn.thinking = finalThinking;
       if (finalText) turn.text = finalText;
-      if (turn.thinking && turn.text) turn.thinkingCollapsed = true;
+      if (turn.thinking && turn.text && !turn.thinkingUserToggled) turn.thinkingCollapsed = true;
 
       turn.usage = msg.usage || turn.usage;
       turn.errorMessage = msg.errorMessage || null;
@@ -2417,7 +2669,7 @@ function handlePiEvent(record) {
       turn.speedTokPerSec = outTok > 0 ? Number((outTok / genSec).toFixed(1)) : 0;
 
       scanAndRegisterTurnArtifacts(turn, true);
-      scheduleRenderMessages(true);
+      scheduleRenderMessages(true, true);
       refreshStateMeta();
       break;
     }
@@ -2495,7 +2747,7 @@ function handlePiEvent(record) {
       setStreamingState(false);
       for (const t of appState.turns) t.streaming = false;
       appState.activeTurnId = null;
-      scheduleRenderMessages(true);
+      scheduleRenderMessages(true, true);
       refreshStateMeta();
       if (appState.sidebarTab === "chats") loadSessions();
       break;
@@ -3056,7 +3308,9 @@ async function sendPrompt(overrideText = null) {
     text: message,
     images,
   });
-  renderAllMessages(true);
+  chatPinnedToBottom = true;
+  renderAllMessages(true, false);
+  scrollChatToBottom(true);
 
   if (overrideText === null) {
     el.promptInput.value = "";
@@ -3627,6 +3881,67 @@ function wireEvents() {
       el.lightboxImg.src = imgEl.src;
       el.lightboxModal.classList.remove("hidden");
     }
+  });
+
+  // Track user open/close toggles on Reasoning & Tool cards (toggle doesn't bubble, so capture=true)
+  el.messagesList.addEventListener(
+    "toggle",
+    (e) => {
+      const det = e.target;
+      if (!(det instanceof HTMLDetailsElement)) return;
+      if (det.dataset.progOpen !== undefined) {
+        const expected = det.dataset.progOpen === "1";
+        delete det.dataset.progOpen;
+        if (det.open === expected) return;
+      }
+      if (det.classList.contains("thinking-card")) {
+        const turnId = det.dataset.thinkingTurn || det.closest("[data-turn-id]")?.dataset.turnId;
+        const turn = appState.turns.find((t) => t.id === turnId);
+        if (turn) {
+          turn.thinkingCollapsed = !det.open;
+          turn.thinkingUserToggled = true;
+        }
+      } else if (det.classList.contains("tool-card")) {
+        const tc = appState.toolMap.get(det.dataset.toolId);
+        if (tc) {
+          tc.userOpen = det.open;
+        }
+      }
+    },
+    true,
+  );
+
+  // Smart sticky scroll: detach immediately when user scrolls up via wheel, scrollbar drag, or touch
+  if (el.chatScroll) {
+    el.chatScroll.addEventListener(
+      "wheel",
+      (e) => {
+        if (e.deltaY < 0) {
+          chatPinnedToBottom = false;
+          lastProgrammaticScrollTop = -1;
+          updateScrollBottomBtn();
+        }
+      },
+      { passive: true },
+    );
+    el.chatScroll.addEventListener(
+      "scroll",
+      () => {
+        const curTop = el.chatScroll.scrollTop;
+        const nearBottom = isChatNearBottom(56);
+        if (nearBottom) {
+          chatPinnedToBottom = true;
+        } else if (Math.abs(curTop - lastProgrammaticScrollTop) > 2) {
+          chatPinnedToBottom = false;
+          lastProgrammaticScrollTop = -1;
+        }
+        updateScrollBottomBtn();
+      },
+      { passive: true },
+    );
+  }
+  el.scrollBottomBtn?.addEventListener("click", () => {
+    scrollChatToBottom(true);
   });
 
   // Artifact Drawer Controls
