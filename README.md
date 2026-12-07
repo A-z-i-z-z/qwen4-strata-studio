@@ -23,7 +23,7 @@
 | **Long-Context Prefill & Recall** (`k8v4` KV, `--kv-resident 20480`) | **1,585 tok/s** (4K) · **1,871 tok/s** (19K) · **Needle PASS** |
 | **Dec 7, 2026 MTP Speedup** (`--mtp-q4 all --spec 3` vs lookup baseline) | **+35% to +44%** (75–84% draft acceptance) |
 | **Multimodal Vision Overhead** (`strata-vision.exe`, 6 CPU threads) | **1.26 s / image** · **0 MiB VRAM** |
-| **Studio WebUI v3.0 + Pi Agent** (`127.0.0.1`, 0 external npm deps) | **15 Tools · 6 Skills · Sandboxed HTML/SVG/Mermaid · Smart Guard** |
+| **Studio WebUI v3.0 + Pi Agent** (`127.0.0.1`, 0 external npm deps) | **17 Tools · 7 Skills · Visual Self-Inspection (`inspect_visual`) · Automated Code QA (`verify_code`)** |
 
 ---
 
@@ -107,10 +107,10 @@ Running a 35B-parameter MoE model with a **262,144-token context window**, **Q8_
 Built in pure **Node.js + Vanilla JS/CSS** (`0` external npm dependencies), designed around a warm Dieter Rams / Linear editorial aesthetic (Warm Slate Dark & Warm Paper Light themes):
 
 - **Official Qwen4 Reasoning Effort:** Exact `Off | Low | High | XHigh` control mapped via `chat_template_kwargs` (`enable_thinking`, `reasoning_effort`, `preserve_thinking`) with Qwen4's official per-effort sampling parameters (`temperature`, `top_p`, `top_k`, `presence_penalty`).
-- **15 Active Agent Tools:**
-  - *Custom Studio Extension (`webui/extensions/strata-web-tools.ts`):* `web_search` (zero-key DuckDuckGo/Wikipedia), `web_fetch`, `fetch_github`, `run_python`, `render_artifact`, `workspace_tree`, `memory_save`, `memory_recall`, `system_info`, `update_plan`, `git_inspect`.
+- **17 Active Agent Tools:**
+  - *Custom Studio Extension (`webui/extensions/strata-web-tools.ts`):* `inspect_visual` (zero-dep headless Chromium CDP renderer + console/DOM/action checker returning the live screenshot directly to Qwen4 Vision), `verify_code` (auto `py_compile`/`pytest`, `node --check`/`node --test`/`npm test`, JSON & headless HTML smoke checks), `web_search` (zero-key DuckDuckGo/Wikipedia), `web_fetch`, `fetch_github`, `run_python`, `render_artifact`, `workspace_tree`, `memory_save`, `memory_recall`, `system_info`, `update_plan`, `git_inspect`.
   - *Core Pi Coding Tools:* `bash`, `read`, `write`, `edit`.
-- **6 Curated Pi Skills (`webui/skills/`):** `interactive-canvas`, `deep-research`, `code-architect`, `data-visualizer`, `vision-inspector`, `local-benchmark`.
+- **7 Curated Pi Skills (`webui/skills/`):** `self-verify`, `interactive-canvas`, `deep-research`, `code-architect`, `data-visualizer`, `vision-inspector`, `local-benchmark`.
 - **Tailored for a 35B MoE Model (Qwen4 Smart Guard):**
   - Automatic `12K` head+tail output trimmer prevents noisy tool outputs from poisoning long-context attention.
   - Consecutive-error loop breaker nudges the model to change strategy after 2 identical failures.

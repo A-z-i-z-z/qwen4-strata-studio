@@ -1775,6 +1775,24 @@ function captureToolEndArtifacts(tc, record) {
     }
   }
 
+  // 5. inspect_visual captured screenshot thumbnail (inline card preview without hijacking live HTML drawer)
+  if (tc.name === "inspect_visual" && details?.screenshotPath) {
+    tryRegisterFileArtifact(details.screenshotPath, false).then((art) => {
+      if (art) {
+        tc.inlineArtifacts = tc.inlineArtifacts || [];
+        if (!tc.inlineArtifacts.some((x) => x.artifactId === art.id)) {
+          tc.inlineArtifacts.push({
+            artifactId: art.id,
+            title: `Inspect: ${details.target || art.title}`,
+            kind: art.kind,
+            fileUrl: art.fileUrl || "",
+          });
+          scheduleRenderMessages(false);
+        }
+      }
+    });
+  }
+
   if (createdArtifacts.length > 0) {
     tc.inlineArtifacts = createdArtifacts;
   }
@@ -1804,6 +1822,8 @@ function getToolGlyph(name) {
     system_info: "Sys",
     update_plan: "Pl",
     git_inspect: "Git",
+    inspect_visual: "VIS",
+    verify_code: "QA",
     bash: "$",
     read: "R",
     write: "W+",
@@ -1815,6 +1835,7 @@ function getToolGlyph(name) {
 function summarizeToolArgs(name, args) {
   if (!args || typeof args !== "object") return "";
   if (args.title) return String(args.title);
+  if (args.target) return `${args.target}${args.viewport ? ` · ${args.viewport}` : ""}`;
   if (args.goal) return String(args.goal);
   if (args.path || args.file_path) return String(args.path || args.file_path);
   if (args.command) return String(args.command);

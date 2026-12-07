@@ -3,6 +3,7 @@ import { Type } from "typebox";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 
@@ -850,6 +851,9 @@ export default async function strataWebToolsExtension(pi: ExtensionAPI) {
 					`Rendered ${artifact.kind.toUpperCase()} artifact: **${artifact.title}**`,
 					`Saved to: \`${artifact.path}\` (${formatBytes(Buffer.byteLength(artifact.code, "utf8"))})`,
 				];
+				if (artifact.kind === "html" || artifact.kind === "svg") {
+					lines.push(`Tip: Call \`inspect_visual\` with target \`${artifact.path}\` to visually inspect the rendered screenshot and verify 0 console/JS errors.`);
+				}
 				if (artifact.description) {
 					lines.push(`Summary: ${artifact.description}`);
 				}
@@ -1115,6 +1119,156 @@ export default async function strataWebToolsExtension(pi: ExtensionAPI) {
 				return {
 					content: [{ type: "text", text: `Git inspect failed: ${msg}` }],
 					details: { action: params.action ?? "status", path: params.path, error: msg },
+					isError: true,
+				};
+			}
+		},
+	});
+
+	pi.registerTool({
+		name: "inspect_visual",
+		label: "Inspect Visual",
+		description:
+			"Render a local HTML/SVG/web app in a real headless Chromium browser (or load a generated PNG/JPG/WebP image), capture console errors, uncaught JS exceptions, failed requests, layout overflow, optional click/fill/assert interactions, AND return the rendered screenshot directly to your Vision input so you can inspect your own work by eye.",
+		promptSnippet: "Render HTML/SVG/localhost or open an image, run DOM/console/interaction checks, and visually inspect the screenshot",
+		promptGuidelines: [
+			"ALWAYS call inspect_visual after creating or editing an HTML/SVG artifact, web page, or Python chart/image so you can visually verify contrast, alignment, spacing, zero clipped/overlapping text, and zero JS console errors before finishing.",
+			"Use the optional actions array (click, fill, wait, assert) to verify interactive buttons, tabs, forms, and state transitions.",
+		],
+		parameters: Type.Object({
+			target: Type.String({
+				description:
+					'Relative workspace path to an .html, .htm, .svg, .png, .jpg, or .webp file (e.g. "artifacts/app.html" or "chart.png"), OR a local loopback URL ("http://127.0.0.1:PORT/...").',
+			}),
+			viewport: Type.Optional(
+				stringEnum(["desktop", "tablet", "mobile"] as const, {
+					description: 'Viewport preset: "desktop" (1280x800, default), "tablet" (768x1024), or "mobile" (390x844)',
+				}),
+			),
+			width: Type.Optional(
+				Type.Number({ description: "Optional custom viewport width in pixels (320–1920)", minimum: 320, maximum: 1920 }),
+			),
+			height: Type.Optional(
+				Type.Number({ description: "Optional custom viewport height in pixels (320–1600)", minimum: 320, maximum: 1600 }),
+			),
+			waitMs: Type.Optional(
+				Type.Number({ description: "Milliseconds to wait after load for JS/canvas/animations (default 600, max 8000)", minimum: 0, maximum: 8000 }),
+			),
+			fullPage: Type.Optional(
+				Type.Boolean({ description: "Capture full scrollable page height instead of viewport only (default false)" }),
+			),
+			actions: Type.Optional(
+				Type.Array(
+					Type.Object({
+						type: stringEnum(["click", "fill", "wait", "assert"] as const),
+						selector: Type.Optional(Type.String({ description: "CSS selector for click or fill" })),
+						value: Type.Optional(Type.String({ description: "Text value for fill" })),
+						ms: Type.Optional(Type.Number({ description: "Wait duration in ms", minimum: 0, maximum: 5000 })),
+						expression: Type.Optional(Type.String({ description: "JS boolean expression for assert" })),
+						label: Type.Optional(Type.String({ description: "Short description of the assertion or step" })),
+					}),
+					{ description: "Optional interactive smoke-test steps to run before taking the screenshot", maxItems: 15 },
+				),
+			),
+		}),
+		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+			const cwd = ctx?.cwd || process.cwd();
+			try {
+				const result = await runInspectVisual(
+					cwd,
+					{
+						target: params.target,
+						viewport: params.viewport,
+						width: params.width,
+						height: params.height,
+						waitMs: params.waitMs,
+						fullPage: params.fullPage,
+						actions: params.actions,
+					},
+					signal,
+				);
+				const content: Array<
+					{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }
+				> = [{ type: "text", text: result.markdown }];
+				if (result.imageBase64 && result.imageMimeType) {
+					content.push({
+						type: "image",
+						data: result.imageBase64,
+						mimeType: result.imageMimeType,
+					});
+				}
+				return {
+					content,
+					details: result.details,
+				};
+			} catch (err) {
+				const msg = err instanceof Error ? err.message : String(err);
+				return {
+					content: [{ type: "text", text: `Visual inspection failed: ${msg}` }],
+					details: { target: params.target, error: msg },
+					isError: true,
+				};
+			}
+		},
+	});
+
+	pi.registerTool({
+		name: "verify_code",
+		label: "Verify Code",
+		description:
+			"Run real automated verification and test suites on workspace code: Python syntax check (`py_compile`) + `pytest`, JavaScript syntax check (`node --check`) + `node --test` / `npm test`, strict JSON validation, headless HTML/SVG JS smoke tests (0 console/runtime errors), or a custom test command. Always reports exact exit codes and trimmed failure traces.",
+		promptSnippet: "Run automated syntax checks, unit tests (pytest/node --test/npm test), JSON checks, or HTML JS smoke tests",
+		promptGuidelines: [
+			"ALWAYS call verify_code after creating or editing Python, JavaScript, JSON, or HTML files before claiming the task is complete.",
+			"Prefer mode='auto' first; it auto-detects syntax checks and unit tests for the target file or directory.",
+		],
+		parameters: Type.Object({
+			path: Type.Optional(
+				Type.String({
+					description: 'Relative file or directory inside the workspace to verify (default ".")',
+				}),
+			),
+			mode: Type.Optional(
+				stringEnum(["auto", "syntax", "pytest", "node-test", "npm-test", "html-smoke", "json", "custom"] as const, {
+					description: 'Verification mode: "auto" (default), "syntax", "pytest", "node-test", "npm-test", "html-smoke", "json", or "custom"',
+				}),
+			),
+			command: Type.Optional(
+				Type.String({
+					description: 'Shell test command to execute when mode="custom" (e.g. "python -m unittest discover")',
+				}),
+			),
+			timeoutSec: Type.Optional(
+				Type.Number({
+					description: "Timeout in seconds (default 30, max 120)",
+					minimum: 2,
+					maximum: 120,
+				}),
+			),
+		}),
+		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+			const cwd = ctx?.cwd || process.cwd();
+			try {
+				const result = await runVerifyCode(
+					cwd,
+					{
+						path: params.path ?? ".",
+						mode: params.mode ?? "auto",
+						command: params.command,
+						timeoutSec: params.timeoutSec ?? 30,
+					},
+					signal,
+				);
+				return {
+					content: [{ type: "text", text: result.markdown }],
+					details: result.details,
+					...(result.passed ? {} : { isError: true }),
+				};
+			} catch (err) {
+				const msg = err instanceof Error ? err.message : String(err);
+				return {
+					content: [{ type: "text", text: `Code verification failed: ${msg}` }],
+					details: { path: params.path ?? ".", mode: params.mode ?? "auto", passed: false, error: msg },
 					isError: true,
 				};
 			}
@@ -2556,5 +2710,1141 @@ export function applySmartGuardsToToolResult(
 		content: nextContent,
 		details: event.details,
 		...(event.structuredContent !== undefined ? { structuredContent: event.structuredContent } : {}),
+	};
+}
+
+// ---------------------------------------------------------------------------
+// Visual Self-Inspection (`inspect_visual`) — Zero-Dep Headless Chromium CDP
+// ---------------------------------------------------------------------------
+
+interface VisualAction {
+	type: "click" | "fill" | "wait" | "assert";
+	selector?: string;
+	value?: string;
+	ms?: number;
+	expression?: string;
+	label?: string;
+}
+
+interface InspectVisualParams {
+	target: string;
+	viewport?: "desktop" | "tablet" | "mobile";
+	width?: number;
+	height?: number;
+	waitMs?: number;
+	fullPage?: boolean;
+	actions?: VisualAction[];
+}
+
+interface BrowserAuditResult {
+	url: string;
+	title: string;
+	viewport: { width: number; height: number };
+	consoleErrors: string[];
+	consoleWarnings: string[];
+	runtimeExceptions: string[];
+	failedRequests: string[];
+	actionResults: Array<{ step: string; passed: boolean; detail: string }>;
+	domMetrics: {
+		textLength: number;
+		svgCount: number;
+		canvasCount: number;
+		imgCount: number;
+		brokenImages: number;
+		scrollWidth: number;
+		innerWidth: number;
+		scrollHeight: number;
+		innerHeight: number;
+		hasHorizontalOverflow: boolean;
+		isVisuallyEmpty: boolean;
+	};
+	screenshotBase64?: string;
+}
+
+const STATIC_MIME_TYPES: Record<string, string> = {
+	".html": "text/html; charset=utf-8",
+	".htm": "text/html; charset=utf-8",
+	".svg": "image/svg+xml; charset=utf-8",
+	".js": "text/javascript; charset=utf-8",
+	".mjs": "text/javascript; charset=utf-8",
+	".css": "text/css; charset=utf-8",
+	".json": "application/json; charset=utf-8",
+	".png": "image/png",
+	".jpg": "image/jpeg",
+	".jpeg": "image/jpeg",
+	".webp": "image/webp",
+	".gif": "image/gif",
+	".ico": "image/x-icon",
+	".woff2": "font/woff2",
+	".wasm": "application/wasm",
+	".txt": "text/plain; charset=utf-8",
+};
+
+function findHeadlessBrowserExecutable(): string | null {
+	const envPath = (process.env.STUDIO_BROWSER_PATH || "").trim();
+	if (envPath && fs.existsSync(envPath)) return envPath;
+
+	const candidates =
+		process.platform === "win32"
+			? [
+					"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+					"C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+					"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+					"C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+				]
+			: process.platform === "darwin"
+				? [
+						"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+						"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+						"/Applications/Chromium.app/Contents/MacOS/Chromium",
+					]
+				: [
+						"/usr/bin/google-chrome",
+						"/usr/bin/google-chrome-stable",
+						"/usr/bin/chromium",
+						"/usr/bin/chromium-browser",
+						"/usr/bin/microsoft-edge",
+					];
+
+	for (const candidate of candidates) {
+		if (fs.existsSync(candidate)) return candidate;
+	}
+	return null;
+}
+
+function resolveViewport(params: Pick<InspectVisualParams, "viewport" | "width" | "height">): {
+	width: number;
+	height: number;
+	mobile: boolean;
+} {
+	const preset = params.viewport || "desktop";
+	const defaults =
+		preset === "mobile"
+			? { width: 390, height: 844, mobile: true }
+			: preset === "tablet"
+				? { width: 768, height: 1024, mobile: false }
+				: { width: 1280, height: 800, mobile: false };
+	return {
+		width: Math.max(320, Math.min(1920, Math.round(params.width ?? defaults.width))),
+		height: Math.max(320, Math.min(1600, Math.round(params.height ?? defaults.height))),
+		mobile: preset === "mobile",
+	};
+}
+
+async function startTempStaticServer(
+	rootDir: string,
+	svgWrapperRelPath?: string,
+): Promise<{ server: http.Server; baseUrl: string }> {
+	const absRoot = path.resolve(rootDir);
+	const server = http.createServer((req, res) => {
+		try {
+			const reqUrl = new URL(req.url || "/", "http://127.0.0.1");
+			if (reqUrl.pathname === "/favicon.ico") {
+				const favPath = path.resolve(absRoot, "favicon.ico");
+				if (!fs.existsSync(favPath)) {
+					res.writeHead(204);
+					res.end();
+					return;
+				}
+			}
+			if (svgWrapperRelPath && reqUrl.pathname === "/__svg_preview__.html") {
+				const encodedSvgPath = encodeURI(`/${svgWrapperRelPath.replace(/\\/g, "/")}`);
+				const html = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:16px;background:#f7f5f0;display:flex;align-items:center;justify-content:center;min-height:100vh;box-sizing:border-box}img,svg{max-width:100%;max-height:calc(100vh - 32px);display:block}</style></head><body><img id="svg-preview" src="${encodedSvgPath}" alt="SVG preview"/></body></html>`;
+				res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+				res.end(html);
+				return;
+			}
+			const relPath = decodeURIComponent(reqUrl.pathname).replace(/^\/+/, "");
+			const targetPath = path.resolve(absRoot, relPath);
+			const relCheck = path.relative(absRoot, targetPath);
+			if (relCheck === ".." || relCheck.startsWith(`..${path.sep}`) || path.isAbsolute(relCheck)) {
+				res.writeHead(403, { "Content-Type": "text/plain" });
+				res.end("Forbidden");
+				return;
+			}
+			if (!fs.existsSync(targetPath) || !fs.statSync(targetPath).isFile()) {
+				res.writeHead(404, { "Content-Type": "text/plain" });
+				res.end("Not found");
+				return;
+			}
+			const ext = path.extname(targetPath).toLowerCase();
+			res.writeHead(200, { "Content-Type": STATIC_MIME_TYPES[ext] || "application/octet-stream" });
+			fs.createReadStream(targetPath).pipe(res);
+		} catch (err) {
+			res.writeHead(500, { "Content-Type": "text/plain" });
+			res.end(String(err));
+		}
+	});
+
+	await new Promise<void>((resolve, reject) => {
+		server.once("error", reject);
+		server.listen(0, "127.0.0.1", () => resolve());
+	});
+	const addr = server.address();
+	if (!addr || typeof addr === "string") {
+		server.close();
+		throw new Error("Failed to bind temporary static inspection server.");
+	}
+	return { server, baseUrl: `http://127.0.0.1:${addr.port}` };
+}
+
+class MiniCdpClient {
+	private ws: WebSocket;
+	private nextId = 1;
+	private pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
+	private eventHandlers = new Map<string, Set<(params: any) => void>>();
+
+	private constructor(ws: WebSocket) {
+		this.ws = ws;
+		ws.addEventListener("message", (ev) => {
+			try {
+				const msg = JSON.parse(typeof ev.data === "string" ? ev.data : String(ev.data));
+				if (typeof msg.id === "number") {
+					const entry = this.pending.get(msg.id);
+					if (entry) {
+						clearTimeout(entry.timer);
+						this.pending.delete(msg.id);
+						if (msg.error) {
+							entry.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+						} else {
+							entry.resolve(msg.result);
+						}
+					}
+				} else if (typeof msg.method === "string") {
+					const set = this.eventHandlers.get(msg.method);
+					if (set) {
+						for (const fn of set) {
+							try {
+								fn(msg.params);
+							} catch {
+								// ignore listener error
+							}
+						}
+					}
+				}
+			} catch {
+				// ignore malformed frame
+			}
+		});
+		ws.addEventListener("close", () => {
+			for (const [, entry] of this.pending) {
+				clearTimeout(entry.timer);
+				entry.reject(new Error("CDP WebSocket closed"));
+			}
+			this.pending.clear();
+		});
+	}
+
+	static async connect(wsUrl: string, timeoutMs = 8000): Promise<MiniCdpClient> {
+		const WS = globalThis.WebSocket;
+		if (typeof WS !== "function") {
+			throw new Error("Node WebSocket API is unavailable (requires Node 22+).");
+		}
+		const ws = new WS(wsUrl);
+		await new Promise<void>((resolve, reject) => {
+			const t = setTimeout(() => reject(new Error("Timed out connecting to browser CDP WebSocket")), timeoutMs);
+			ws.addEventListener("open", () => {
+				clearTimeout(t);
+				resolve();
+			});
+			ws.addEventListener("error", () => {
+				clearTimeout(t);
+				reject(new Error("Failed to connect to browser CDP WebSocket"));
+			});
+		});
+		return new MiniCdpClient(ws);
+	}
+
+	on(method: string, handler: (params: any) => void): () => void {
+		let set = this.eventHandlers.get(method);
+		if (!set) {
+			set = new Set();
+			this.eventHandlers.set(method, set);
+		}
+		set.add(handler);
+		return () => set?.delete(handler);
+	}
+
+	send(method: string, params: Record<string, unknown> = {}, timeoutMs = 12000): Promise<any> {
+		const id = this.nextId++;
+		return new Promise((resolve, reject) => {
+			const timer = setTimeout(() => {
+				this.pending.delete(id);
+				reject(new Error(`CDP ${method} timed out after ${timeoutMs}ms`));
+			}, timeoutMs);
+			this.pending.set(id, { resolve, reject, timer });
+			this.ws.send(JSON.stringify({ id, method, params }));
+		});
+	}
+
+	close(): void {
+		try {
+			this.ws.close();
+		} catch {
+			// ignore
+		}
+	}
+}
+
+async function runHeadlessBrowserAudit(
+	url: string,
+	options: {
+		width: number;
+		height: number;
+		mobile: boolean;
+		waitMs: number;
+		fullPage: boolean;
+		captureScreenshot: boolean;
+		actions: VisualAction[];
+	},
+	signal?: AbortSignal,
+): Promise<BrowserAuditResult> {
+	const browserExe = findHeadlessBrowserExecutable();
+	if (!browserExe) {
+		throw new Error("No Chromium/Edge/Chrome executable found. Set STUDIO_BROWSER_PATH to enable headless visual inspection.");
+	}
+
+	const userDataDir = await fsp.mkdtemp(path.join(os.tmpdir(), "strata-inspect-"));
+	const args = [
+		"--headless=new",
+		"--disable-gpu",
+		"--no-first-run",
+		"--no-default-browser-check",
+		"--disable-background-networking",
+		"--disable-extensions",
+		"--disable-sync",
+		"--mute-audio",
+		"--hide-scrollbars",
+		"--remote-debugging-port=0",
+		`--user-data-dir=${userDataDir}`,
+		`--window-size=${options.width},${options.height}`,
+		"about:blank",
+	];
+
+	const proc = spawn(browserExe, args, {
+		stdio: ["ignore", "pipe", "pipe"],
+		windowsHide: true,
+	});
+
+	let cdp: MiniCdpClient | null = null;
+	const cleanup = async () => {
+		cdp?.close();
+		if (proc.exitCode === null && !proc.killed) {
+			try {
+				proc.kill("SIGKILL");
+			} catch {
+				// ignore
+			}
+			if (process.platform === "win32" && proc.pid) {
+				try {
+					spawn("taskkill", ["/T", "/F", "/PID", String(proc.pid)], { stdio: "ignore", windowsHide: true });
+				} catch {
+					// ignore
+				}
+			}
+		}
+		await new Promise((r) => setTimeout(r, 120));
+		try {
+			await fsp.rm(userDataDir, { recursive: true, force: true });
+		} catch {
+			// ignore temp dir cleanup failure
+		}
+	};
+
+	const onAbort = () => {
+		void cleanup();
+	};
+	signal?.addEventListener("abort", onAbort, { once: true });
+
+	try {
+		// Wait for DevTools listening port from browser stderr
+		const debugPort = await new Promise<number>((resolve, reject) => {
+			let stderrBuf = "";
+			const timer = setTimeout(() => {
+				reject(new Error(`Headless browser did not open DevTools port within 10s. stderr: ${stderrBuf.slice(-400)}`));
+			}, 10000);
+			const onData = (chunk: Buffer) => {
+				stderrBuf += chunk.toString("utf8");
+				const m = stderrBuf.match(/DevTools listening on ws:\/\/(?:127\.0\.0\.1|\[::1\]|localhost):(\d+)\//i);
+				if (m) {
+					clearTimeout(timer);
+					resolve(Number.parseInt(m[1], 10));
+				}
+			};
+			proc.stderr?.on("data", onData);
+			proc.once("exit", (code) => {
+				clearTimeout(timer);
+				reject(new Error(`Headless browser exited early (code=${code}). ${stderrBuf.slice(-300)}`));
+			});
+		});
+
+		// Locate page target WebSocket URL
+		let pageWsUrl = "";
+		for (let attempt = 0; attempt < 20; attempt++) {
+			try {
+				const listRes = await fetch(`http://127.0.0.1:${debugPort}/json/list`, {
+					signal: createTimeoutSignal(2500, signal),
+				});
+				const targets = (await listRes.json()) as Array<{ type?: string; webSocketDebuggerUrl?: string }>;
+				const pageTarget = targets.find((t) => t.type === "page" && t.webSocketDebuggerUrl);
+				if (pageTarget?.webSocketDebuggerUrl) {
+					pageWsUrl = pageTarget.webSocketDebuggerUrl;
+					break;
+				}
+			} catch {
+				// retry shortly
+			}
+			await new Promise((r) => setTimeout(r, 120));
+		}
+		if (!pageWsUrl) {
+			throw new Error("Could not find page WebSocket target on headless browser.");
+		}
+
+		cdp = await MiniCdpClient.connect(pageWsUrl, 8000);
+		await cdp.send("Page.enable");
+		await cdp.send("Runtime.enable");
+		await cdp.send("Log.enable");
+		await cdp.send("Network.enable");
+		await cdp.send("Emulation.setDeviceMetricsOverride", {
+			width: options.width,
+			height: options.height,
+			deviceScaleFactor: 1,
+			mobile: options.mobile,
+		});
+
+		const consoleErrors: string[] = [];
+		const consoleWarnings: string[] = [];
+		const runtimeExceptions: string[] = [];
+		const failedRequests: string[] = [];
+		const requestUrls = new Map<string, string>();
+
+		cdp.on("Network.requestWillBeSent", (p) => {
+			if (p?.requestId && p?.request?.url) requestUrls.set(p.requestId, p.request.url);
+		});
+		cdp.on("Network.loadingFailed", (p) => {
+			if (p?.canceled) return;
+			const reqUrl = requestUrls.get(p?.requestId) || "unknown";
+			failedRequests.push(`${reqUrl} (${p?.errorText || "failed"})`);
+		});
+		cdp.on("Network.responseReceived", (p) => {
+			const status = p?.response?.status;
+			const respUrl = String(p?.response?.url || "");
+			if (typeof status === "number" && status >= 400 && !/\/favicon\.ico(?:\?|$)/i.test(respUrl)) {
+				failedRequests.push(`HTTP ${status}: ${respUrl || "unknown"}`);
+			}
+		});
+		cdp.on("Runtime.exceptionThrown", (p) => {
+			const d = p?.exceptionDetails;
+			const msg = d?.exception?.description || d?.text || "Uncaught exception";
+			const loc = d?.url ? ` (${d.url}:${(d.lineNumber ?? 0) + 1})` : "";
+			runtimeExceptions.push(`${String(msg).slice(0, 300)}${loc}`);
+		});
+		cdp.on("Runtime.consoleAPICalled", (p) => {
+			const type = p?.type;
+			if (type !== "error" && type !== "warning") return;
+			const text = Array.isArray(p?.args)
+				? p.args.map((a: any) => a?.value ?? a?.description ?? "").join(" ").trim()
+				: "";
+			if (!text) return;
+			if (type === "error") consoleErrors.push(text.slice(0, 300));
+			else consoleWarnings.push(text.slice(0, 220));
+		});
+		cdp.on("Log.entryAdded", (p) => {
+			const entry = p?.entry;
+			if (entry?.level === "error" && entry?.text) {
+				consoleErrors.push(String(entry.text).slice(0, 300));
+			}
+		});
+
+		let loadResolve: (() => void) | null = null;
+		const loadPromise = new Promise<void>((resolve) => {
+			loadResolve = resolve;
+		});
+		const unsubLoad = cdp.on("Page.loadEventFired", () => loadResolve?.());
+
+		await cdp.send("Page.navigate", { url });
+		await Promise.race([loadPromise, new Promise((r) => setTimeout(r, 8000))]);
+		unsubLoad();
+
+		if (options.waitMs > 0) {
+			await new Promise((r) => setTimeout(r, options.waitMs));
+		}
+
+		// Execute optional interactive smoke test actions
+		const actionResults: Array<{ step: string; passed: boolean; detail: string }> = [];
+		for (const act of options.actions) {
+			const stepLabel = act.label || `${act.type}${act.selector ? `(${act.selector})` : ""}`;
+			if (act.type === "wait") {
+				const ms = Math.max(0, Math.min(5000, Math.round(act.ms ?? 300)));
+				await new Promise((r) => setTimeout(r, ms));
+				actionResults.push({ step: stepLabel, passed: true, detail: `waited ${ms}ms` });
+			} else if (act.type === "click") {
+				const sel = JSON.stringify(act.selector || "");
+				const evalRes = await cdp.send("Runtime.evaluate", {
+					expression: `(() => {
+						const el = document.querySelector(${sel});
+						if (!el) return { ok: false, detail: "Element not found" };
+						el.scrollIntoView({ block: "center" });
+						el.click();
+						return { ok: true, detail: "Clicked <" + el.tagName.toLowerCase() + ">" };
+					})()`,
+					returnByValue: true,
+				});
+				const val = evalRes?.result?.value || { ok: false, detail: "Evaluation failed" };
+				actionResults.push({ step: stepLabel, passed: Boolean(val.ok), detail: String(val.detail || "") });
+				await new Promise((r) => setTimeout(r, 150));
+			} else if (act.type === "fill") {
+				const sel = JSON.stringify(act.selector || "");
+				const fillVal = JSON.stringify(act.value ?? "");
+				const evalRes = await cdp.send("Runtime.evaluate", {
+					expression: `(() => {
+						const el = document.querySelector(${sel});
+						if (!el) return { ok: false, detail: "Element not found" };
+						el.focus();
+						el.value = ${fillVal};
+						el.dispatchEvent(new Event("input", { bubbles: true }));
+						el.dispatchEvent(new Event("change", { bubbles: true }));
+						return { ok: true, detail: "Filled " + String(${fillVal}).length + " chars" };
+					})()`,
+					returnByValue: true,
+				});
+				const val = evalRes?.result?.value || { ok: false, detail: "Evaluation failed" };
+				actionResults.push({ step: stepLabel, passed: Boolean(val.ok), detail: String(val.detail || "") });
+				await new Promise((r) => setTimeout(r, 120));
+			} else if (act.type === "assert") {
+				const expr = String(act.expression || "false");
+				const evalRes = await cdp.send("Runtime.evaluate", {
+					expression: `(() => { try { const v = (${expr}); return { ok: Boolean(v), detail: "value=" + JSON.stringify(v) }; } catch (e) { return { ok: false, detail: String(e) }; } })()`,
+					returnByValue: true,
+				});
+				const val = evalRes?.result?.value || { ok: false, detail: "Evaluation failed" };
+				actionResults.push({ step: stepLabel, passed: Boolean(val.ok), detail: String(val.detail || "") });
+			}
+		}
+
+		// DOM & layout health check
+		const metricsEval = await cdp.send("Runtime.evaluate", {
+			expression: `(() => {
+				const textLength = (document.body?.innerText || "").trim().length;
+				const svgCount = document.querySelectorAll("svg").length;
+				const canvasCount = document.querySelectorAll("canvas").length;
+				const imgs = Array.from(document.querySelectorAll("img"));
+				const brokenImages = imgs.filter((i) => i.complete && i.naturalWidth === 0).length;
+				const docEl = document.documentElement;
+				const scrollWidth = Math.max(docEl?.scrollWidth || 0, document.body?.scrollWidth || 0);
+				const innerWidth = window.innerWidth || ${options.width};
+				const scrollHeight = Math.max(docEl?.scrollHeight || 0, document.body?.scrollHeight || 0);
+				const innerHeight = window.innerHeight || ${options.height};
+				return {
+					title: document.title || "",
+					textLength,
+					svgCount,
+					canvasCount,
+					imgCount: imgs.length,
+					brokenImages,
+					scrollWidth,
+					innerWidth,
+					scrollHeight,
+					innerHeight,
+					hasHorizontalOverflow: scrollWidth > innerWidth + 2,
+					isVisuallyEmpty: textLength === 0 && svgCount === 0 && canvasCount === 0 && imgs.length === 0,
+				};
+			})()`,
+			returnByValue: true,
+		});
+		const mVal = metricsEval?.result?.value || {};
+		const domMetrics = {
+			textLength: Number(mVal.textLength || 0),
+			svgCount: Number(mVal.svgCount || 0),
+			canvasCount: Number(mVal.canvasCount || 0),
+			imgCount: Number(mVal.imgCount || 0),
+			brokenImages: Number(mVal.brokenImages || 0),
+			scrollWidth: Number(mVal.scrollWidth || options.width),
+			innerWidth: Number(mVal.innerWidth || options.width),
+			scrollHeight: Number(mVal.scrollHeight || options.height),
+			innerHeight: Number(mVal.innerHeight || options.height),
+			hasHorizontalOverflow: Boolean(mVal.hasHorizontalOverflow),
+			isVisuallyEmpty: Boolean(mVal.isVisuallyEmpty),
+		};
+
+		let screenshotBase64: string | undefined;
+		if (options.captureScreenshot) {
+			const shot = await cdp.send("Page.captureScreenshot", {
+				format: "jpeg",
+				quality: 84,
+				fromSurface: true,
+				...(options.fullPage ? { captureBeyondViewport: true } : {}),
+			});
+			screenshotBase64 = typeof shot?.data === "string" ? shot.data : undefined;
+		}
+
+		return {
+			url,
+			title: String(mVal.title || ""),
+			viewport: { width: options.width, height: options.height },
+			consoleErrors: Array.from(new Set(consoleErrors)).slice(0, 15),
+			consoleWarnings: Array.from(new Set(consoleWarnings)).slice(0, 10),
+			runtimeExceptions: Array.from(new Set(runtimeExceptions)).slice(0, 15),
+			failedRequests: Array.from(new Set(failedRequests)).slice(0, 15),
+			actionResults,
+			domMetrics,
+			screenshotBase64,
+		};
+	} finally {
+		signal?.removeEventListener("abort", onAbort);
+		await cleanup();
+	}
+}
+
+async function prepareDirectImageForVision(absPath: string, signal?: AbortSignal): Promise<{ base64: string; mimeType: string; width?: number; height?: number; bytes: number }> {
+	const ext = path.extname(absPath).toLowerCase();
+	const rawBuf = await fsp.readFile(absPath);
+	// If image is small JPEG/PNG (< 450 KB), send directly; otherwise use PIL to downscale to <=1280px JPEG for crisp fast Qwen4 VL encoding
+	if (rawBuf.length <= 450 * 1024 && (ext === ".jpg" || ext === ".jpeg" || ext === ".png" || ext === ".webp")) {
+		const mimeType = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
+		return { base64: rawBuf.toString("base64"), mimeType, bytes: rawBuf.length };
+	}
+
+	const pyScript = `
+import base64, io, json, sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("RGB")
+w, h = im.size
+im.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+buf = io.BytesIO()
+im.save(buf, format="JPEG", quality=84, optimize=True)
+data = buf.getvalue()
+print(json.dumps({"w": w, "h": h, "bytes": len(data), "b64": base64.b64encode(data).decode("ascii")}))
+`;
+	const res = await execProcess("python", ["-c", pyScript, absPath], path.dirname(absPath), 12000, signal);
+	if (res.exitCode === 0 && res.stdout.trim()) {
+		try {
+			const parsed = JSON.parse(res.stdout.trim());
+			return {
+				base64: parsed.b64,
+				mimeType: "image/jpeg",
+				width: parsed.w,
+				height: parsed.h,
+				bytes: parsed.bytes,
+			};
+		} catch {
+			// fallback to raw
+		}
+	}
+	const mimeType = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
+	return { base64: rawBuf.toString("base64"), mimeType, bytes: rawBuf.length };
+}
+
+export async function runInspectVisual(
+	cwd: string,
+	params: InspectVisualParams,
+	signal?: AbortSignal,
+): Promise<{
+	markdown: string;
+	imageBase64?: string;
+	imageMimeType?: string;
+	details: Record<string, unknown>;
+}> {
+	const rawTarget = String(params.target || "").trim();
+	if (!rawTarget) {
+		throw new Error("target is required (local .html/.svg/.png/.jpg/.webp path or http://127.0.0.1:PORT URL).");
+	}
+
+	// Case 1: Local loopback URL
+	const isUrl = /^https?:\/\//i.test(rawTarget);
+	if (isUrl) {
+		const parsed = new URL(rawTarget);
+		if (parsed.hostname !== "127.0.0.1" && parsed.hostname !== "localhost") {
+			throw new Error(`For safety, inspect_visual URLs must point to localhost or 127.0.0.1 (got ${parsed.hostname}).`);
+		}
+		const vp = resolveViewport(params);
+		const audit = await runHeadlessBrowserAudit(
+			rawTarget,
+			{
+				width: vp.width,
+				height: vp.height,
+				mobile: vp.mobile,
+				waitMs: Math.max(0, Math.min(8000, Math.round(params.waitMs ?? 600))),
+				fullPage: Boolean(params.fullPage),
+				captureScreenshot: true,
+				actions: Array.isArray(params.actions) ? params.actions : [],
+			},
+			signal,
+		);
+		return await finalizeBrowserInspectResult(cwd, rawTarget, audit);
+	}
+
+	// Case 2: Local workspace file
+	const absPath = resolveSafeSubpath(cwd, rawTarget);
+	if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) {
+		throw new Error(`File not found in workspace: ${rawTarget}`);
+	}
+	const ext = path.extname(absPath).toLowerCase();
+
+	// Case 2A: Raster image (.png, .jpg, .jpeg, .webp) — feed straight to Qwen4 Vision!
+	if ([".png", ".jpg", ".jpeg", ".webp"].includes(ext)) {
+		const img = await prepareDirectImageForVision(absPath, signal);
+		const relPath = path.relative(path.resolve(cwd), absPath).replace(/\\/g, "/");
+		const dimNote = img.width && img.height ? `${img.width}×${img.height} px` : "image loaded";
+		const md = [
+			`# Visual Inspection: \`${relPath}\``,
+			`- **Type:** Direct image (${dimNote}, ${formatBytes(img.bytes)})`,
+			`- **Vision Input:** Attached below — inspect carefully for clipped text, overlapping labels, contrast, alignment, or visual bugs before declaring done.`,
+		].join("\n");
+		return {
+			markdown: md,
+			imageBase64: img.base64,
+			imageMimeType: img.mimeType,
+			details: {
+				target: relPath,
+				kind: "image",
+				screenshotPath: relPath,
+				bytes: img.bytes,
+				passed: true,
+			},
+		};
+	}
+
+	// Case 2B: HTML or SVG file — render via temporary localhost server + headless Chromium CDP!
+	if (![".html", ".htm", ".svg"].includes(ext)) {
+		throw new Error(`Unsupported visual file type "${ext}". Supported: .html, .htm, .svg, .png, .jpg, .webp, or http://127.0.0.1:PORT URL.`);
+	}
+
+	const relPath = path.relative(path.resolve(cwd), absPath).replace(/\\/g, "/");
+	const vp = resolveViewport(params);
+	const { server, baseUrl } = await startTempStaticServer(cwd, ext === ".svg" ? relPath : undefined);
+	try {
+		const targetUrl =
+			ext === ".svg" ? `${baseUrl}/__svg_preview__.html` : `${baseUrl}/${encodeURI(relPath)}`;
+		const audit = await runHeadlessBrowserAudit(
+			targetUrl,
+			{
+				width: vp.width,
+				height: vp.height,
+				mobile: vp.mobile,
+				waitMs: Math.max(0, Math.min(8000, Math.round(params.waitMs ?? 600))),
+				fullPage: Boolean(params.fullPage),
+				captureScreenshot: true,
+				actions: Array.isArray(params.actions) ? params.actions : [],
+			},
+			signal,
+		);
+		return await finalizeBrowserInspectResult(cwd, relPath, audit);
+	} finally {
+		server.close();
+	}
+}
+
+async function finalizeBrowserInspectResult(
+	cwd: string,
+	targetLabel: string,
+	audit: BrowserAuditResult,
+): Promise<{
+	markdown: string;
+	imageBase64?: string;
+	imageMimeType?: string;
+	details: Record<string, unknown>;
+}> {
+	let savedRelPath = "";
+	if (audit.screenshotBase64) {
+		const artifactsDir = path.join(path.resolve(cwd), "artifacts");
+		await fsp.mkdir(artifactsDir, { recursive: true });
+		const slug = targetLabel
+			.replace(/[^a-zA-Z0-9_-]+/g, "-")
+			.replace(/^-+|-+$/g, "")
+			.slice(0, 36) || "page";
+		const fileName = `inspect-${slug}-${Date.now().toString(36)}.jpg`;
+		const absOut = path.join(artifactsDir, fileName);
+		await fsp.writeFile(absOut, Buffer.from(audit.screenshotBase64, "base64"));
+		savedRelPath = `artifacts/${fileName}`;
+	}
+
+	const failedActions = audit.actionResults.filter((a) => !a.passed);
+	const passed =
+		audit.runtimeExceptions.length === 0 &&
+		audit.consoleErrors.length === 0 &&
+		audit.domMetrics.brokenImages === 0 &&
+		!audit.domMetrics.isVisuallyEmpty &&
+		failedActions.length === 0;
+
+	const lines = [
+		`# Visual Inspection: \`${targetLabel}\` — ${passed ? "PASS" : "ISSUES FOUND"}`,
+		`- **Viewport:** ${audit.viewport.width}×${audit.viewport.height} · **Title:** ${audit.title || "(untitled)"}`,
+		`- **Runtime / Console:** ${audit.runtimeExceptions.length} uncaught exceptions · ${audit.consoleErrors.length} console errors · ${audit.consoleWarnings.length} warnings · ${audit.failedRequests.length} failed requests`,
+		`- **DOM & Layout:** ${audit.domMetrics.textLength} text chars · ${audit.domMetrics.svgCount} SVG · ${audit.domMetrics.canvasCount} Canvas · ${audit.domMetrics.imgCount} img (${audit.domMetrics.brokenImages} broken) · Horizontal overflow: ${audit.domMetrics.hasHorizontalOverflow ? `YES (${audit.domMetrics.scrollWidth}px > ${audit.domMetrics.innerWidth}px)` : "No"}`,
+	];
+	if (savedRelPath) {
+		lines.push(`- **Captured Screenshot:** \`${savedRelPath}\` (attached to your Vision input below — inspect by eye!)`);
+	}
+	if (audit.domMetrics.isVisuallyEmpty) {
+		lines.push(`- **WARNING:** Rendered page appears visually empty (0 text, 0 SVG, 0 Canvas, 0 images).`);
+	}
+	if (audit.runtimeExceptions.length > 0) {
+		lines.push("", "## Uncaught JS Exceptions", ...audit.runtimeExceptions.map((e) => `- \`${e}\``));
+	}
+	if (audit.consoleErrors.length > 0) {
+		lines.push("", "## Console Errors", ...audit.consoleErrors.map((e) => `- \`${e}\``));
+	}
+	if (audit.failedRequests.length > 0) {
+		lines.push("", "## Failed Requests", ...audit.failedRequests.map((e) => `- \`${e}\``));
+	}
+	if (audit.actionResults.length > 0) {
+		lines.push(
+			"",
+			"## Interactive Action Checks",
+			...audit.actionResults.map((a) => `- [${a.passed ? "PASS" : "FAIL"}] **${a.step}** — ${a.detail}`),
+		);
+	}
+
+	return {
+		markdown: lines.join("\n"),
+		imageBase64: audit.screenshotBase64,
+		imageMimeType: audit.screenshotBase64 ? "image/jpeg" : undefined,
+		details: {
+			target: targetLabel,
+			viewport: `${audit.viewport.width}x${audit.viewport.height}`,
+			screenshotPath: savedRelPath,
+			passed,
+			exceptionCount: audit.runtimeExceptions.length,
+			consoleErrorCount: audit.consoleErrors.length,
+			failedRequestCount: audit.failedRequests.length,
+			hasHorizontalOverflow: audit.domMetrics.hasHorizontalOverflow,
+			brokenImages: audit.domMetrics.brokenImages,
+			actionResults: audit.actionResults,
+		},
+	};
+}
+
+// ---------------------------------------------------------------------------
+// Automated Code Verification & Test Runner (`verify_code`)
+// ---------------------------------------------------------------------------
+
+interface VerifyCodeParams {
+	path: string;
+	mode: "auto" | "syntax" | "pytest" | "node-test" | "npm-test" | "html-smoke" | "json" | "custom";
+	command?: string;
+	timeoutSec: number;
+}
+
+interface VerifyCheckEntry {
+	name: string;
+	passed: boolean;
+	exitCode: number;
+	durationMs: number;
+	output: string;
+}
+
+async function execProcess(
+	command: string,
+	args: string[],
+	cwd: string,
+	timeoutMs: number,
+	signal?: AbortSignal,
+): Promise<{ exitCode: number; stdout: string; stderr: string; durationMs: number }> {
+	const started = Date.now();
+	return await new Promise((resolve, reject) => {
+		const proc = spawn(command, args, {
+			cwd,
+			stdio: ["ignore", "pipe", "pipe"],
+			windowsHide: true,
+		});
+		let stdout = "";
+		let stderr = "";
+		let finished = false;
+		const finish = (code: number) => {
+			if (finished) return;
+			finished = true;
+			clearTimeout(timer);
+			signal?.removeEventListener("abort", onAbort);
+			resolve({ exitCode: code, stdout, stderr, durationMs: Date.now() - started });
+		};
+		const killProc = () => {
+			try {
+				proc.kill("SIGKILL");
+			} catch {
+				// ignore
+			}
+		};
+		const onAbort = () => {
+			killProc();
+			finish(130);
+		};
+		const timer = setTimeout(() => {
+			killProc();
+			stderr += `\n[verify_code] Timed out after ${Math.round(timeoutMs / 1000)}s.`;
+			finish(124);
+		}, timeoutMs);
+
+		signal?.addEventListener("abort", onAbort, { once: true });
+		proc.stdout?.on("data", (d: Buffer) => {
+			if (stdout.length < 32000) stdout += d.toString("utf8");
+		});
+		proc.stderr?.on("data", (d: Buffer) => {
+			if (stderr.length < 32000) stderr += d.toString("utf8");
+		});
+		proc.once("error", (err) => {
+			if (finished) return;
+			finished = true;
+			clearTimeout(timer);
+			signal?.removeEventListener("abort", onAbort);
+			reject(err);
+		});
+		proc.once("close", (code) => finish(typeof code === "number" ? code : 1));
+	});
+}
+
+function collectFilesByExt(rootDir: string, exts: Set<string>, limit = 40): string[] {
+	const found: string[] = [];
+	const skip = new Set(["node_modules", ".git", "__pycache__", ".venv", "venv", "dist", "build"]);
+	const walk = (dir: string, depth: number) => {
+		if (depth > 4 || found.length >= limit) return;
+		let entries: fs.Dirent[];
+		try {
+			entries = fs.readdirSync(dir, { withFileTypes: true });
+		} catch {
+			return;
+		}
+		for (const ent of entries) {
+			if (found.length >= limit) break;
+			if (ent.isDirectory()) {
+				if (!skip.has(ent.name)) walk(path.join(dir, ent.name), depth + 1);
+			} else if (ent.isFile() && exts.has(path.extname(ent.name).toLowerCase())) {
+				found.push(path.join(dir, ent.name));
+			}
+		}
+	};
+	walk(rootDir, 0);
+	return found;
+}
+
+export async function runVerifyCode(
+	cwd: string,
+	params: VerifyCodeParams,
+	signal?: AbortSignal,
+): Promise<{
+	passed: boolean;
+	markdown: string;
+	details: Record<string, unknown>;
+}> {
+	const timeoutMs = Math.max(2000, Math.min(120000, Math.round(params.timeoutSec * 1000)));
+	const absTarget = resolveSafeSubpath(cwd, params.path || ".");
+	const relTarget = path.relative(path.resolve(cwd), absTarget).replace(/\\/g, "/") || ".";
+	const checks: VerifyCheckEntry[] = [];
+
+	// Custom shell test command
+	if (params.mode === "custom") {
+		const cmd = String(params.command || "").trim();
+		if (!cmd) throw new Error('mode="custom" requires a non-empty command.');
+		const runDir = fs.existsSync(absTarget) && fs.statSync(absTarget).isDirectory() ? absTarget : path.resolve(cwd);
+		const res =
+			process.platform === "win32"
+				? await execProcess("cmd.exe", ["/d", "/s", "/c", cmd], runDir, timeoutMs, signal)
+				: await execProcess("/bin/sh", ["-lc", cmd], runDir, timeoutMs, signal);
+		checks.push({
+			name: `custom: ${cmd}`,
+			passed: res.exitCode === 0,
+			exitCode: res.exitCode,
+			durationMs: res.durationMs,
+			output: [res.stdout.trim(), res.stderr.trim()].filter(Boolean).join("\n"),
+		});
+	} else {
+		if (!fs.existsSync(absTarget)) {
+			throw new Error(`Target not found in workspace: ${params.path}`);
+		}
+		const stat = fs.statSync(absTarget);
+		const isFile = stat.isFile();
+		const ext = isFile ? path.extname(absTarget).toLowerCase() : "";
+
+		// JSON validation
+		if (params.mode === "json" || (params.mode === "auto" && ext === ".json")) {
+			const started = Date.now();
+			try {
+				const raw = await fsp.readFile(absTarget, "utf8");
+				const parsed = JSON.parse(raw);
+				const summary = Array.isArray(parsed)
+					? `Valid JSON array (${parsed.length} items)`
+					: parsed && typeof parsed === "object"
+						? `Valid JSON object (${Object.keys(parsed).length} keys)`
+						: `Valid JSON (${typeof parsed})`;
+				checks.push({ name: `JSON parse (${relTarget})`, passed: true, exitCode: 0, durationMs: Date.now() - started, output: summary });
+			} catch (err) {
+				checks.push({
+					name: `JSON parse (${relTarget})`,
+					passed: false,
+					exitCode: 1,
+					durationMs: Date.now() - started,
+					output: err instanceof Error ? err.message : String(err),
+				});
+			}
+		}
+
+		// HTML / SVG headless smoke check
+		if (params.mode === "html-smoke" || (params.mode === "auto" && [".html", ".htm", ".svg"].includes(ext))) {
+			const started = Date.now();
+			const { server, baseUrl } = await startTempStaticServer(cwd, ext === ".svg" ? relTarget : undefined);
+			try {
+				const targetUrl = ext === ".svg" ? `${baseUrl}/__svg_preview__.html` : `${baseUrl}/${encodeURI(relTarget)}`;
+				const audit = await runHeadlessBrowserAudit(
+					targetUrl,
+					{
+						width: 1280,
+						height: 800,
+						mobile: false,
+						waitMs: 500,
+						fullPage: false,
+						captureScreenshot: false,
+						actions: [],
+					},
+					signal,
+				);
+				const ok =
+					audit.runtimeExceptions.length === 0 &&
+					audit.consoleErrors.length === 0 &&
+					audit.domMetrics.brokenImages === 0 &&
+					!audit.domMetrics.isVisuallyEmpty;
+				const notes = [
+					`Exceptions: ${audit.runtimeExceptions.length}, Console errors: ${audit.consoleErrors.length}, Broken images: ${audit.domMetrics.brokenImages}, Overflow: ${audit.domMetrics.hasHorizontalOverflow ? "YES" : "No"}`,
+					...audit.runtimeExceptions.map((e) => `EXCEPTION: ${e}`),
+					...audit.consoleErrors.map((e) => `CONSOLE ERROR: ${e}`),
+					`Tip: Call inspect_visual("${relTarget}") to visually inspect the rendered pixels.`,
+				].join("\n");
+				checks.push({
+					name: `HTML/SVG headless smoke (${relTarget})`,
+					passed: ok,
+					exitCode: ok ? 0 : 1,
+					durationMs: Date.now() - started,
+					output: notes,
+				});
+			} finally {
+				server.close();
+			}
+		}
+
+		// Python syntax + pytest
+		const pyFiles = isFile
+			? ext === ".py"
+				? [absTarget]
+				: []
+			: collectFilesByExt(absTarget, new Set([".py"]), 40);
+		if (params.mode === "pytest" || ((params.mode === "auto" || params.mode === "syntax") && pyFiles.length > 0)) {
+			if (pyFiles.length > 0) {
+				const res = await execProcess("python", ["-m", "py_compile", ...pyFiles], path.resolve(cwd), timeoutMs, signal);
+				checks.push({
+					name: `python py_compile (${pyFiles.length} file${pyFiles.length === 1 ? "" : "s"})`,
+					passed: res.exitCode === 0,
+					exitCode: res.exitCode,
+					durationMs: res.durationMs,
+					output: [res.stdout.trim(), res.stderr.trim()].filter(Boolean).join("\n") || "Syntax OK",
+				});
+			}
+			const hasPyTests =
+				params.mode === "pytest" ||
+				pyFiles.some((f) => /(?:^|[\\/])(?:test_[^\\/]+\.py|[^\\/]+_test\.py)$/i.test(f));
+			if (hasPyTests && params.mode !== "syntax") {
+				const pytestArgs = isFile ? ["-m", "pytest", "-q", "--tb=short", absTarget] : ["-m", "pytest", "-q", "--tb=short", absTarget];
+				const res = await execProcess("python", pytestArgs, path.resolve(cwd), timeoutMs, signal);
+				checks.push({
+					name: `pytest (${relTarget})`,
+					passed: res.exitCode === 0,
+					exitCode: res.exitCode,
+					durationMs: res.durationMs,
+					output: [res.stdout.trim(), res.stderr.trim()].filter(Boolean).join("\n"),
+				});
+			}
+		}
+
+		// JavaScript / Node syntax + node --test / npm test
+		const jsFiles = isFile
+			? [".js", ".mjs", ".cjs"].includes(ext)
+				? [absTarget]
+				: []
+			: collectFilesByExt(absTarget, new Set([".js", ".mjs", ".cjs"]), 30);
+		if (
+			params.mode === "node-test" ||
+			params.mode === "npm-test" ||
+			((params.mode === "auto" || params.mode === "syntax") && jsFiles.length > 0)
+		) {
+			if (jsFiles.length > 0 && params.mode !== "npm-test") {
+				const started = Date.now();
+				const errors: string[] = [];
+				for (const jf of jsFiles) {
+					const r = await execProcess("node", ["--check", jf], path.resolve(cwd), Math.min(timeoutMs, 10000), signal);
+					if (r.exitCode !== 0) {
+						errors.push(`${path.relative(path.resolve(cwd), jf)}: ${(r.stderr || r.stdout).trim()}`);
+					}
+				}
+				checks.push({
+					name: `node --check (${jsFiles.length} file${jsFiles.length === 1 ? "" : "s"})`,
+					passed: errors.length === 0,
+					exitCode: errors.length === 0 ? 0 : 1,
+					durationMs: Date.now() - started,
+					output: errors.length === 0 ? "Syntax OK" : errors.join("\n"),
+				});
+			}
+
+			const nodeTestFiles = jsFiles.filter((f) => /\.test\.(?:js|mjs|cjs)$/i.test(f));
+			if ((params.mode === "node-test" || (params.mode === "auto" && nodeTestFiles.length > 0)) && params.mode !== "syntax") {
+				const testTargets = nodeTestFiles.length > 0 ? nodeTestFiles : [absTarget];
+				const res = await execProcess("node", ["--test", ...testTargets], path.resolve(cwd), timeoutMs, signal);
+				checks.push({
+					name: `node --test (${testTargets.length} file${testTargets.length === 1 ? "" : "s"})`,
+					passed: res.exitCode === 0,
+					exitCode: res.exitCode,
+					durationMs: res.durationMs,
+					output: [res.stdout.trim(), res.stderr.trim()].filter(Boolean).join("\n"),
+				});
+			}
+
+			if (params.mode === "npm-test") {
+				const pkgDir = isFile ? path.dirname(absTarget) : absTarget;
+				const npmBin = process.platform === "win32" ? "npm.cmd" : "npm";
+				const res = await execProcess(npmBin, ["test"], pkgDir, timeoutMs, signal);
+				checks.push({
+					name: `npm test (${relTarget})`,
+					passed: res.exitCode === 0,
+					exitCode: res.exitCode,
+					durationMs: res.durationMs,
+					output: [res.stdout.trim(), res.stderr.trim()].filter(Boolean).join("\n"),
+				});
+			}
+		}
+	}
+
+	if (checks.length === 0) {
+		throw new Error(
+			`No verifiable files found for "${relTarget}" (mode=${params.mode}). Specify a .py, .js/.mjs, .json, .html/.svg file, or use mode="custom" with a test command.`,
+		);
+	}
+
+	const allPassed = checks.every((c) => c.passed);
+	const lines = [
+		`# Code Verification: \`${relTarget}\` — ${allPassed ? "ALL PASSED" : "FAILED"}`,
+		"",
+		...checks.flatMap((c) => {
+			const trimmedOut = truncateText(c.output || "(no output)", 6000).text;
+			return [
+				`## [${c.passed ? "PASS" : "FAIL"}] ${c.name} (exit ${c.exitCode} · ${c.durationMs}ms)`,
+				"```text",
+				trimmedOut,
+				"```",
+				"",
+			];
+		}),
+	];
+
+	return {
+		passed: allPassed,
+		markdown: lines.join("\n").trim(),
+		details: {
+			path: relTarget,
+			mode: params.mode,
+			passed: allPassed,
+			checks: checks.map((c) => ({
+				name: c.name,
+				passed: c.passed,
+				exitCode: c.exitCode,
+				durationMs: c.durationMs,
+			})),
+		},
 	};
 }

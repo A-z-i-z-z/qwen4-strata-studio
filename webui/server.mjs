@@ -55,6 +55,8 @@ const KNOWN_STUDIO_TOOLS = [
 	{ name: "system_info", group: "sys", description: "Query GPU, VRAM, RAM, and Strata engine telemetry" },
 	{ name: "update_plan", group: "plan", description: "Create or update structured multi-step task plans" },
 	{ name: "git_inspect", group: "git", description: "Inspect git status, diff, log, and branches safely" },
+	{ name: "inspect_visual", group: "qa", description: "Render HTML/SVG/localhost or open PNGs, run DOM/console/action checks, and visually inspect the screenshot" },
+	{ name: "verify_code", group: "qa", description: "Run automated syntax checks, pytest, node --test, npm test, JSON checks, or HTML JS smoke tests" },
 	{ name: "bash", group: "core", description: "Execute shell commands in the active workspace" },
 	{ name: "read", group: "core", description: "Read files from the workspace" },
 	{ name: "write", group: "core", description: "Create or overwrite workspace files" },
