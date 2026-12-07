@@ -1,0 +1,88 @@
+{
+  "providers": {
+    "strata-local": {
+      "baseUrl": "http://127.0.0.1:8095/v1",
+      "apiKey": "strata-local",
+      "api": "openai-completions",
+      "models": [
+        {
+          "id": "qwen4-35b-a3b-ud-iq3_xxs",
+          "name": "Qwen4-35B-A3B GSQ-RCO IQ3_XXS (Strata 262K)",
+          "reasoning": true,
+          "input": ["text", "image"],
+          "contextWindow": 262144,
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "inputLimits": {
+            "images": {
+              "resize": {
+                "maxWidth": 1568,
+                "maxHeight": 1568,
+                "maxBytes": 524288,
+                "jpegQuality": 80
+              }
+            }
+          },
+          "compat": {
+            "supportsDeveloperRole": false,
+            "supportsReasoningEffort": true,
+            "thinkingFormat": "chat-template",
+            "chatTemplateKwargs": {
+              "enable_thinking": { "$var": "thinking.enabled" },
+              "reasoning_effort": { "$var": "thinking.effort" },
+              "preserve_thinking": true
+            },
+            "maxTokensField": "max_tokens",
+            "supportsUsageInStreaming": true
+          },
+          "thinkingLevelMap": {
+            "off": "off",
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": "xhigh",
+            "max": null
+          },
+          "samplingParams": {
+            "temperature": 1.0,
+            "top_p": 0.95,
+            "top_k": 20,
+            "presence_penalty": 0.0
+          },
+          "samplingParamsByThinkingLevel": {
+            "off": {
+              "temperature": 0.7,
+              "top_p": 0.8,
+              "top_k": 20,
+              "presence_penalty": 1.5
+            },
+            "low": {
+              "temperature": 1.0,
+              "top_p": 0.95,
+              "top_k": 20,
+              "presence_penalty": 0.0
+            },
+            "high": {
+              "temperature": 1.0,
+              "top_p": 0.95,
+              "top_k": 20,
+              "presence_penalty": 0.0
+            },
+            "xhigh": {
+              "temperature": 1.0,
+              "top_p": 0.95,
+              "top_k": 20,
+              "presence_penalty": 0.0
+            }
+          }
+        }
+      ]
+    }
+  }
+}

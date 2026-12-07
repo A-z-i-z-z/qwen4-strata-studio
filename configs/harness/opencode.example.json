@@ -1,0 +1,26 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "strata-local": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Strata Local (Qwen4-35B-A3B)",
+      "options": {
+        "baseURL": "http://127.0.0.1:8095/v1",
+        "apiKey": "strata-local"
+      },
+      "models": {
+        "qwen4-35b-a3b-ud-iq3_xxs": {
+          "name": "Qwen4-35B-A3B GSQ-RCO IQ3_XXS (262K · Q8 Engram)",
+          "limit": {
+            "context": 262144,
+            "output": 32768
+          },
+          "modalities": {
+            "input": ["text", "image"],
+            "output": ["text"]
+          }
+        }
+      }
+    }
+  }
+}

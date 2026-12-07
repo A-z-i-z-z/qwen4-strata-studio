@@ -1,0 +1,70 @@
+{
+  "defaultProfileId": "gsq-rco-iq3xxs-262k-q8",
+  "profiles": [
+    {
+      "id": "gsq-rco-iq3xxs-262k-q8",
+      "name": "GSQ-RCO IQ3_XXS \u00b7 262K \u00b7 Q8 Engram",
+      "quant": "GSQ-RCO IQ3_XXS",
+      "context": "262K",
+      "contextLength": 262144,
+      "kv": "k8v4",
+      "engram": "Q8_0",
+      "provider": "strata-local",
+      "modelId": "qwen4-35b-a3b-ud-iq3_xxs",
+      "recommended": true,
+      "description": "Measured 95.8\u2013102.9 tok/s decode, 1,585 tok/s 4K prefill, Q8_0 engram, Dec 7 MTP, CPU Vision."
+    },
+    {
+      "id": "gsq-rco-iq3xxs-131k-q8",
+      "name": "GSQ-RCO IQ3_XXS \u00b7 131K \u00b7 Q8 Engram",
+      "quant": "GSQ-RCO IQ3_XXS",
+      "context": "131K",
+      "contextLength": 131072,
+      "kv": "k8v4",
+      "engram": "Q8_0",
+      "provider": "strata-local",
+      "modelId": "qwen4-35b-a3b-ud-iq3_xxs",
+      "recommended": false,
+      "description": "Measured 89.7\u201396.2 tok/s decode, 1,871 tok/s 4K prefill, 1,961 GPU slots, Q8_0 engram."
+    },
+    {
+      "id": "gsq-rco-iq3xxs-65k-q8",
+      "name": "GSQ-RCO IQ3_XXS \u00b7 65K \u00b7 Q8 Engram",
+      "quant": "GSQ-RCO IQ3_XXS",
+      "context": "65K",
+      "contextLength": 65536,
+      "kv": "k8v4",
+      "engram": "Q8_0",
+      "provider": "strata-local",
+      "modelId": "qwen4-35b-a3b-ud-iq3_xxs",
+      "recommended": false,
+      "description": "Measured 96.2\u2013105.4 tok/s decode, 1,881 tok/s 4K prefill, 2,051 GPU slots, Q8_0 engram."
+    },
+    {
+      "id": "gsq-rco-iq3xxs-32k-q8",
+      "name": "GSQ-RCO IQ3_XXS \u00b7 32K \u00b7 Q8 Engram",
+      "quant": "GSQ-RCO IQ3_XXS",
+      "context": "32K",
+      "contextLength": 32768,
+      "kv": "k8v4",
+      "engram": "Q8_0",
+      "provider": "strata-local",
+      "modelId": "qwen4-35b-a3b-ud-iq3_xxs",
+      "recommended": false,
+      "description": "100% VRAM KV (0 streaming). Measured 99.2\u2013102.8 tok/s decode, 1,869 tok/s prefill, lowest RAM."
+    },
+    {
+      "id": "gsq-rco-iq3xxs-131k-int8",
+      "name": "GSQ-RCO IQ3_XXS \u00b7 131K \u00b7 INT8 KV \u00b7 Q8",
+      "quant": "GSQ-RCO IQ3_XXS",
+      "context": "131K",
+      "contextLength": 131072,
+      "kv": "int8",
+      "engram": "Q8_0",
+      "provider": "strata-local",
+      "modelId": "qwen4-35b-a3b-ud-iq3_xxs",
+      "recommended": false,
+      "description": "Full INT8 K+V precision at 131K context with Q8_0 engram and Dec 7 MTP."
+    }
+  ]
+}

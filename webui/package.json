@@ -1,0 +1,13 @@
+{
+  "name": "qwen4-strata-studio-webui",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Custom Pi Coding Agent WebUI + Strata CUDA Engine Studio",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

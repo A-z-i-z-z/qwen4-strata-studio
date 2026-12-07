@@ -1,0 +1,72 @@
+[
+  {
+    "id": "32k-vram-q8",
+    "ctx": 32768,
+    "kv_res": 0,
+    "ok": true,
+    "load_s": 18.1,
+    "vram_mib": 7367,
+    "ram_gib": 23.64,
+    "slots": 1983,
+    "code1_tps": 102.8,
+    "code2_tps": 99.2,
+    "p4k_tps": 1869.1,
+    "needle": true
+  },
+  {
+    "id": "65k-vram-q8",
+    "ctx": 65536,
+    "kv_res": 0,
+    "ok": true,
+    "load_s": 18.1,
+    "vram_mib": 7313,
+    "ram_gib": 23.71,
+    "slots": 1667,
+    "code1_tps": 99.1,
+    "code2_tps": 97.7,
+    "p4k_tps": 1864.7,
+    "needle": true
+  },
+  {
+    "id": "65k-res-q8",
+    "ctx": 65536,
+    "kv_res": 20480,
+    "ok": true,
+    "load_s": 18.1,
+    "vram_mib": 7326,
+    "ram_gib": 24.37,
+    "slots": 2051,
+    "code1_tps": 96.2,
+    "code2_tps": 105.4,
+    "p4k_tps": 1881.2,
+    "needle": true
+  },
+  {
+    "id": "131k-res-q8",
+    "ctx": 131072,
+    "kv_res": 20480,
+    "ok": true,
+    "load_s": 18.1,
+    "vram_mib": 7296,
+    "ram_gib": 24.98,
+    "slots": 1961,
+    "code1_tps": 89.7,
+    "code2_tps": 96.2,
+    "p4k_tps": 1871.3,
+    "needle": true
+  },
+  {
+    "id": "262k-res-q8",
+    "ctx": 262144,
+    "kv_res": 20480,
+    "ok": true,
+    "load_s": 19.1,
+    "vram_mib": 7371,
+    "ram_gib": 24.38,
+    "slots": 1827,
+    "code1_tps": 102.9,
+    "code2_tps": 95.8,
+    "p4k_tps": 1584.5,
+    "needle": true
+  }
+]

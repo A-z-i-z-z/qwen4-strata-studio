@@ -1,0 +1,28 @@
+[
+  {
+    "id": "ud-q4km-256k-q8",
+    "ok": true,
+    "load_s": 21.1,
+    "vram_mib": 7192,
+    "ram_gib": 24.01,
+    "slots": 664,
+    "code1_tps": 9.6,
+    "draft1": "118/154",
+    "p4k_pf_tps": 202.7,
+    "p4k_needle": true,
+    "vision_s": 6.54,
+    "vision_ans": "The image contains a green triangle and a yellow square."
+  },
+  {
+    "id": "ud-q4km-128k-q4",
+    "ok": true,
+    "load_s": 25.1,
+    "vram_mib": 7172,
+    "ram_gib": 24.13,
+    "slots": 756,
+    "code1_tps": 12.6,
+    "draft1": "119/151",
+    "p4k_pf_tps": 377.1,
+    "p4k_needle": true
+  }
+]

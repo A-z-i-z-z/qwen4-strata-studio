@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Qwen4 Strata Studio · Pi Workbench v3.0</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Workbench Header (Single-Row Compact Layout) -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button type="button" id="sidebar-toggle-btn" class="btn-icon" title="Toggle Studio Sidebar (Ctrl+B)" aria-label="Toggle Studio Sidebar">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <rect x="1.75" y="2.25" width="12.5" height="11.5" rx="2" stroke="currentColor" stroke-width="1.35"/>
+            <line x1="6" y1="2.5" x2="6" y2="13.5" stroke="currentColor" stroke-width="1.35"/>
+          </svg>
+        </button>
+
+        <div class="brand" title="Qwen4 Strata Studio + Pi Coding Agent">
+          <svg class="brand-mark" width="19" height="19" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <rect x="2" y="2" width="16" height="16" rx="3" stroke="currentColor" stroke-width="1.5"/>
+            <line x1="2" y1="8" x2="18" y2="8" stroke="currentColor" stroke-width="1.5"/>
+            <circle cx="6" cy="5" r="1" fill="currentColor"/>
+            <rect x="5" y="11" width="6" height="4" rx="1" fill="var(--accent)"/>
+          </svg>
+          <span class="brand-title">Strata Studio</span>
+          <span class="brand-tag">v3.0</span>
+        </div>
+
+        <div class="divider-v"></div>
+
+        <!-- Custom Single-Line Strata Profile Selector -->
+        <div class="popover-anchor" id="profile-picker-anchor">
+          <button type="button" id="profile-picker-btn" class="profile-picker-btn" aria-haspopup="true" aria-expanded="false" title="Switch Strata Profile or Pi Model">
+            <span class="profile-picker-dot"></span>
+            <span id="profile-picker-label" class="profile-picker-label">IQ3_XXS · 256K · Q8</span>
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+
+          <div id="profile-popover" class="popover-panel profile-popover hidden" role="menu" aria-label="Strata Profiles and Models">
+            <div class="popover-head">
+              <span>Engine &amp; Context Matrix</span>
+              <span class="muted-sm mono">RTX 4060 · 8 GB</span>
+            </div>
+            <div class="profile-context-bar" id="profile-context-bar" role="group" aria-label="Filter or switch context size">
+              <span class="profile-context-label">Context</span>
+              <div class="segmented segmented-sm">
+                <button type="button" class="seg-btn" data-ctx-tier="32K">32K</button>
+                <button type="button" class="seg-btn" data-ctx-tier="65K">65K</button>
+                <button type="button" class="seg-btn" data-ctx-tier="131K">131K</button>
+                <button type="button" class="seg-btn" data-ctx-tier="262K">262K</button>
+              </div>
+            </div>
+            <div id="profile-popover-list" class="profile-popover-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <!-- Thinking Level Segmented Control (Qwen4 Official Reasoning Effort) -->
+        <div class="segmented" id="thinking-control" role="group" aria-label="Thinking level">
+          <button type="button" class="seg-btn" data-level="off" title="Qwen4 Reasoning: Off">Off</button>
+          <button type="button" class="seg-btn" data-level="low" title="Qwen4 Reasoning: Low">Low</button>
+          <button type="button" class="seg-btn active" data-level="high" title="Qwen4 Reasoning: High (Official Default)">High</button>
+          <button type="button" class="seg-btn" data-level="xhigh" title="Qwen4 Reasoning: XHigh (Deepest)">XHigh</button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <!-- Compact Hardware & Inference Telemetry Pill + Popover -->
+        <div class="popover-anchor" id="telemetry-anchor">
+          <button type="button" id="telemetry-pill" class="telemetry-pill" title="Click for GPU, RAM, and Strata telemetry details">
+            <span class="dot dot-offline" id="strata-dot"></span>
+            <span id="telemetry-summary" class="mono">Offline · --/8G · -- tok/s · 0% ctx</span>
+          </button>
+
+          <div id="telemetry-popover" class="popover-panel telemetry-popover hidden" role="region" aria-label="Telemetry Details">
+            <div class="popover-head">
+              <span>Local Engine Telemetry</span>
+              <span id="telemetry-strata-badge" class="mono muted-sm">Offline</span>
+            </div>
+            <div class="telemetry-grid">
+              <div class="tel-item">
+                <span class="tel-label">VRAM</span>
+                <span id="tel-vram" class="tel-val mono">-- / 8.0 GB</span>
+              </div>
+              <div class="tel-item">
+                <span class="tel-label">GPU Util / Temp</span>
+                <span id="tel-gpu-meta" class="tel-val mono">--% · --°C</span>
+              </div>
+              <div class="tel-item">
+                <span class="tel-label">System RAM</span>
+                <span id="tel-ram" class="tel-val mono">-- / 32 GB</span>
+              </div>
+              <div class="tel-item">
+                <span class="tel-label">Generation Speed</span>
+                <span id="tel-speed" class="tel-val mono">-- tok/s</span>
+              </div>
+              <div class="tel-item">
+                <span class="tel-label">Context Used</span>
+                <span id="tel-ctx" class="tel-val mono">0%</span>
+              </div>
+              <div class="tel-item">
+                <span class="tel-label">Active Model</span>
+                <span id="tel-model" class="tel-val mono">qwen4-35b-a3b</span>
+              </div>
+              <div class="tel-item">
+                <span class="tel-label">Context Tier</span>
+                <span id="tel-ctx-tier" class="tel-val mono">262K</span>
+              </div>
+              <div class="tel-item">
+                <span class="tel-label">Auto-Compact</span>
+                <span id="tel-autocompact" class="tel-val mono">ON</span>
+              </div>
+            </div>
+            <div class="tel-sparkline-wrap" id="tel-sparkline-wrap">
+              <div class="tel-sparkline-head">
+                <span class="tel-label">Turn Speed (last 12)</span>
+                <span id="tel-sparkline-meta" class="mono muted-sm">No turns yet</span>
+              </div>
+              <svg id="tel-sparkline" class="tel-sparkline" viewBox="0 0 260 38" preserveAspectRatio="none" aria-label="Turn tok/s sparkline"></svg>
+            </div>
+            <div class="tel-vram-bar-wrap">
+              <span class="meter-bar meter-bar-wide"><span class="meter-fill" id="vram-fill"></span></span>
+            </div>
+            <div class="tel-footer mono muted-sm" id="tel-endpoint">http://127.0.0.1:8095</div>
+          </div>
+        </div>
+
+        <div class="divider-v"></div>
+
+        <!-- Agent Controls Popover (Modes, Auto-Compact, Auto-Retry, Context Meter) -->
+        <div class="popover-anchor" id="agent-controls-anchor">
+          <button type="button" id="agent-controls-btn" class="agent-controls-btn" aria-haspopup="true" aria-expanded="false" title="Agent Modes &amp; Lifecycle Controls">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <line x1="2.5" y1="4.5" x2="13.5" y2="4.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
+              <circle cx="5.5" cy="4.5" r="1.5" fill="var(--bg-elevated)" stroke="currentColor" stroke-width="1.35"/>
+              <line x1="2.5" y1="8" x2="13.5" y2="8" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
+              <circle cx="10.5" cy="8" r="1.5" fill="var(--bg-elevated)" stroke="currentColor" stroke-width="1.35"/>
+              <line x1="2.5" y1="11.5" x2="13.5" y2="11.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
+              <circle cx="6.5" cy="11.5" r="1.5" fill="var(--bg-elevated)" stroke="currentColor" stroke-width="1.35"/>
+            </svg>
+            <span id="agent-mode-badge" class="agent-mode-badge">Studio</span>
+          </button>
+
+          <div id="agent-controls-popover" class="popover-panel agent-controls-popover hidden" role="dialog" aria-label="Agent Controls">
+            <div class="popover-head">
+              <span>Agent Controls</span>
+              <span id="agent-controls-status" class="mono muted-sm">Studio · High</span>
+            </div>
+            <div class="agent-controls-body">
+              <div class="ctrl-section">
+                <div class="ctrl-section-label">Agent Mode</div>
+                <div class="agent-mode-grid" id="agent-mode-grid">
+                  <button type="button" class="mode-pill active" data-mode="studio">
+                    <span class="mode-pill-name">Studio</span>
+                    <span class="mode-pill-meta mono">Balanced · High</span>
+                  </button>
+                  <button type="button" class="mode-pill" data-mode="builder">
+                    <span class="mode-pill-name">Builder</span>
+                    <span class="mode-pill-meta mono">Code &amp; Test · High</span>
+                  </button>
+                  <button type="button" class="mode-pill" data-mode="research">
+                    <span class="mode-pill-name">Research</span>
+                    <span class="mode-pill-meta mono">Web &amp; Docs · High</span>
+                  </button>
+                  <button type="button" class="mode-pill" data-mode="designer">
+                    <span class="mode-pill-name">Designer</span>
+                    <span class="mode-pill-meta mono">HTML / SVG · High</span>
+                  </button>
+                  <button type="button" class="mode-pill" data-mode="deep">
+                    <span class="mode-pill-name">Deep</span>
+                    <span class="mode-pill-meta mono">Hard Reason · XHigh</span>
+                  </button>
+                  <button type="button" class="mode-pill" data-mode="fast">
+                    <span class="mode-pill-name">Fast</span>
+                    <span class="mode-pill-meta mono">Instant · Off</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="ctrl-section">
+                <div class="ctrl-section-label">Reliability</div>
+                <label class="switch-row">
+                  <span class="switch-copy">
+                    <span class="switch-title">Auto-Compact</span>
+                    <span class="switch-desc">Compact context before hitting limit</span>
+                  </span>
+                  <input type="checkbox" id="toggle-auto-compaction" class="switch-input" checked />
+                  <span class="switch-track" aria-hidden="true"></span>
+                </label>
+
+                <label class="switch-row">
+                  <span class="switch-copy">
+                    <span class="switch-title">Auto-Retry</span>
+                    <span class="switch-desc">Retry transient inference errors</span>
+                  </span>
+                  <input type="checkbox" id="toggle-auto-retry" class="switch-input" checked />
+                  <span class="switch-track" aria-hidden="true"></span>
+                </label>
+
+                <div class="guard-badge-row">
+                  <span class="guard-dot"></span>
+                  <span class="guard-title">Qwen4 Smart Guard</span>
+                  <span class="guard-meta mono">12K trim · loop breaker</span>
+                </div>
+              </div>
+
+              <div class="ctrl-section">
+                <div class="ctrl-meter-head">
+                  <span class="ctrl-section-label" style="margin:0;">Context Meter</span>
+                  <span id="ctx-meter-numbers" class="mono muted-sm">0 / 262,144 (0%)</span>
+                </div>
+                <span class="meter-bar meter-bar-wide"><span class="meter-fill" id="ctx-meter-fill"></span></span>
+                <div class="ctrl-meter-actions">
+                  <button type="button" id="popover-compact-btn" class="btn-accent-xs">Compact Now</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="divider-v"></div>
+
+        <!-- Compact Workbench Actions -->
+        <div class="actions-group">
+          <button type="button" id="compact-btn" class="btn-icon" title="Compact Context Window (/compact)" aria-label="Compact Context">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M3 5H13M5 8H11M6.5 11H9.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+              <path d="M8 1.5V3.5M8 14.5V12.5" stroke="var(--accent)" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+          </button>
+
+          <button type="button" id="export-btn" class="btn-icon" title="Export Conversation (.md)" aria-label="Export Markdown">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M8 2.25V9.75M8 9.75L5.25 7M8 9.75L10.75 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M3 11.5V12.75C3 13.3 3.45 13.75 4 13.75H12C12.55 13.75 13 13.3 13 12.75V11.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+          </button>
+
+          <button type="button" id="artifacts-toggle-btn" class="btn-ghost" title="Toggle Artifact Preview Panel">
+            Artifacts <span class="badge-count" id="artifacts-count">0</span>
+          </button>
+
+          <button type="button" id="new-session-btn" class="btn-ghost" title="Start New Pi Session (/new)">
+            New
+          </button>
+
+          <button type="button" id="theme-toggle-btn" class="btn-icon" title="Toggle Light/Dark Theme" aria-label="Toggle theme">
+            <svg id="theme-icon-sun" width="15" height="15" viewBox="0 0 16 16" fill="none">
+              <circle cx="8" cy="8" r="3.2" stroke="currentColor" stroke-width="1.4"/>
+              <path d="M8 1.5V3M8 13V14.5M1.5 8H3M13 8H14.5M3.4 3.4L4.5 4.5M11.5 11.5L12.6 12.6M12.6 3.4L11.5 4.5M4.5 11.5L3.4 12.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+            <svg id="theme-icon-moon" class="hidden" width="15" height="15" viewBox="0 0 16 16" fill="none">
+              <path d="M13.3 9.7A5.5 5.5 0 0 1 6.3 2.7a5.6 5.6 0 1 0 7 7Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Switch Progress / Error Banner -->
+    <div id="status-banner" class="status-banner hidden" role="status">
+      <span id="status-banner-text"></span>
+      <button type="button" id="status-banner-close" class="btn-icon-sm" aria-label="Dismiss">&times;</button>
+    </div>
+
+    <!-- Main Split Workspace: Left Studio Sidebar + Chat + Right Artifact Drawer -->
+    <main class="workspace-grid" id="workspace-grid">
+      <!-- Collapsible Left Studio Sidebar -->
+      <aside class="studio-sidebar" id="studio-sidebar" aria-label="Studio Explorer">
+        <div class="sidebar-tabs" role="tablist">
+          <button type="button" class="sidebar-tab active" data-sidebar-tab="chats" role="tab" aria-selected="true">Chats</button>
+          <button type="button" class="sidebar-tab" data-sidebar-tab="files" role="tab" aria-selected="false">Files</button>
+          <button type="button" class="sidebar-tab" data-sidebar-tab="skills" role="tab" aria-selected="false">Skills</button>
+        </div>
+
+        <!-- Tab: Chats -->
+        <div class="sidebar-panel" id="sidebar-tab-chats">
+          <div class="sidebar-toolbar">
+            <input type="search" id="session-search-input" class="sidebar-search" placeholder="Filter sessions..." aria-label="Filter saved sessions" />
+            <button type="button" id="sidebar-new-chat-btn" class="btn-ghost-xs" title="New session">+ New</button>
+          </div>
+          <div id="sessions-list" class="sidebar-list"></div>
+        </div>
+
+        <!-- Tab: Files -->
+        <div class="sidebar-panel hidden" id="sidebar-tab-files">
+          <div class="sidebar-workdir-bar">
+            <div class="sidebar-workdir-info">
+              <span class="sidebar-kicker">Workspace</span>
+              <span id="sidebar-workdir-label" class="mono sidebar-workdir-path" title="">workspace</span>
+            </div>
+            <div class="sidebar-workdir-actions">
+              <button type="button" id="workdir-btn" class="btn-ghost-xs" title="Change working directory">Change</button>
+              <button type="button" id="tree-refresh-btn" class="btn-ghost-xs" title="Refresh workspace tree">↻</button>
+            </div>
+          </div>
+          <div id="workspace-tree" class="sidebar-list workspace-tree"></div>
+        </div>
+
+        <!-- Tab: Skills & Tools -->
+        <div class="sidebar-panel hidden" id="sidebar-tab-skills">
+          <div class="sidebar-section-head">
+            <span>Loaded Pi Skills</span>
+            <span id="skills-count-label" class="muted-sm mono">0</span>
+          </div>
+          <div id="skills-list" class="sidebar-skills-list"></div>
+
+          <div class="sidebar-section-head" style="margin-top: 10px;">
+            <span>Active Tools</span>
+            <span id="tools-count-label" class="muted-sm mono">0</span>
+          </div>
+          <div id="tools-list" class="tools-badge-grid"></div>
+        </div>
+      </aside>
+
+      <!-- Conversation Column -->
+      <section class="chat-pane" id="chat-pane">
+        <!-- Pinned Live Task Plan Bar -->
+        <div id="task-plan-bar" class="task-plan-bar hidden" aria-label="Active Task Plan">
+          <div class="task-plan-inner">
+            <div class="task-plan-head">
+              <div class="task-plan-head-left">
+                <span class="task-plan-pip"></span>
+                <span id="task-plan-goal" class="task-plan-goal">Task Plan</span>
+              </div>
+              <div class="task-plan-head-right">
+                <span id="task-plan-progress" class="task-plan-progress mono">0 / 0 done</span>
+                <button type="button" id="task-plan-toggle-btn" class="btn-ghost-xs" aria-expanded="true" title="Collapse/expand task plan">Hide</button>
+              </div>
+            </div>
+            <div class="task-plan-track">
+              <div id="task-plan-fill" class="task-plan-fill" style="width:0%"></div>
+            </div>
+            <div id="task-plan-steps" class="task-plan-steps"></div>
+          </div>
+        </div>
+
+        <div class="chat-scroll" id="chat-scroll">
+          <!-- Welcome Empty State -->
+          <div id="welcome-view" class="welcome-view">
+            <div class="welcome-inner">
+              <div class="welcome-eyebrow">Local Agentic Workbench · Studio v3.0</div>
+              <h1 class="welcome-title">Qwen4-35B-A3B on Strata, powered by Pi.</h1>
+              <p class="welcome-sub">
+                Full coding agent, zero-key web research, local Python data lab, vision analysis, and live sandboxed HTML/SVG artifacts — running completely on your workstation.
+              </p>
+
+              <div class="starter-grid">
+                <button type="button" class="starter-card" data-starter="canvas">
+                  <div class="starter-kicker">Interactive Canvas</div>
+                  <div class="starter-name">Build a tactile Dieter Rams instrument</div>
+                  <div class="starter-desc">Creates an interactive HTML/JS app via <code>render_artifact</code> with live console &amp; responsive preview.</div>
+                </button>
+
+                <button type="button" class="starter-card" data-starter="research">
+                  <div class="starter-kicker">Deep Research</div>
+                  <div class="starter-name">Live web search &amp; doc synthesis</div>
+                  <div class="starter-desc">Uses <code>web_search</code> &amp; <code>web_fetch</code> to gather up-to-date references and cite real links.</div>
+                </button>
+
+                <button type="button" class="starter-card" data-starter="python">
+                  <div class="starter-kicker">Python Data Lab</div>
+                  <div class="starter-name">Generate charts &amp; verify with Python</div>
+                  <div class="starter-desc">Runs <code>run_python</code> to compute metrics and output crisp SVG/PNG visuals into the drawer.</div>
+                </button>
+
+                <button type="button" class="starter-card" data-starter="vision">
+                  <div class="starter-kicker">Vision &amp; Code</div>
+                  <div class="starter-name">Inspect a screenshot, diagram, or file</div>
+                  <div class="starter-desc">Drop an image or code file, paste with <code>Ctrl+V</code>, or click to attach for Qwen4 VL.</div>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Messages Container -->
+          <div id="messages-list" class="messages-list"></div>
+        </div>
+
+        <!-- Composer -->
+        <div class="composer-wrap" id="composer-wrap">
+          <div id="drop-overlay" class="drop-overlay hidden">Drop image or text/code file to attach</div>
+
+          <div class="composer-box">
+            <!-- Slash Command & Skill Autocomplete Popover -->
+            <div id="slash-popover" class="slash-popover hidden" role="listbox" aria-label="Slash commands and skills"></div>
+
+            <div id="attachments-strip" class="attachments-strip hidden"></div>
+
+            <textarea
+              id="prompt-input"
+              class="prompt-input"
+              rows="1"
+              placeholder="Ask Pi, type / for skills & commands, or drop images/code files..."
+              aria-label="Prompt input"
+            ></textarea>
+
+            <div class="composer-footer">
+              <div class="composer-tools">
+                <input
+                  type="file"
+                  id="file-attach-input"
+                  accept="image/png,image/jpeg,image/webp,image/gif,.py,.js,.mjs,.ts,.tsx,.jsx,.json,.csv,.md,.txt,.html,.htm,.css,.svg,.yml,.yaml,.toml,.sql,.sh,.ps1"
+                  multiple
+                  class="hidden"
+                />
+                <button type="button" id="attach-btn" class="btn-ghost-sm" title="Attach image or text/code file (or Ctrl+V / drag & drop)">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M11.5 4.8L6.1 10.2C5.3 11 4 11 3.2 10.2C2.4 9.4 2.4 8.1 3.2 7.3L8.8 1.7C10 0.5 11.9 0.5 13.1 1.7C14.3 2.9 14.3 4.8 13.1 6L7.3 11.8C5.7 13.4 3.1 13.4 1.5 11.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+                  </svg>
+                  Attach
+                </button>
+
+                <span class="pi-conn-label" id="pi-conn-label">Pi ready</span>
+              </div>
+
+              <div class="composer-actions">
+                <span class="shortcut-hint hide-compact">
+                  <button type="button" id="cmd-palette-trigger" class="shortcut-btn mono" title="Quick Command Palette (Ctrl+K)">⌘K</button>
+                  <button type="button" id="shortcuts-trigger" class="shortcut-btn mono" title="Keyboard Shortcuts (?)">?</button>
+                  Enter send · / skills
+                </span>
+                <button type="button" id="abort-btn" class="btn-danger hidden" title="Abort current run">
+                  Stop
+                </button>
+                <button type="button" id="send-btn" class="btn-primary">
+                  Send
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Resize Handle -->
+      <div id="split-resizer" class="split-resizer hidden" role="separator" aria-orientation="vertical" title="Drag to resize"></div>
+
+      <!-- Interactive Artifact Preview Drawer -->
+      <aside class="artifact-pane hidden" id="artifact-pane" aria-label="Artifact Preview">
+        <div class="artifact-header">
+          <div class="artifact-header-left">
+            <select id="artifact-select" class="select-control select-compact" aria-label="Select artifact"></select>
+            <div class="segmented segmented-sm" id="artifact-tab-group">
+              <button type="button" class="seg-btn active" data-tab="preview">Preview</button>
+              <button type="button" class="seg-btn" data-tab="source">Source</button>
+            </div>
+          </div>
+
+          <div class="artifact-header-right">
+            <!-- Responsive Viewport Controls (HTML) -->
+            <div id="viewport-controls" class="segmented segmented-sm">
+              <button type="button" class="seg-btn active" data-viewport="desktop" title="Desktop 100%">Desktop</button>
+              <button type="button" class="seg-btn" data-viewport="tablet" title="Tablet 768px">768</button>
+              <button type="button" class="seg-btn" data-viewport="phone" title="Phone 390px">390</button>
+            </div>
+
+            <!-- SVG Controls -->
+            <div id="svg-controls" class="svg-controls hidden">
+              <button type="button" class="btn-ghost-xs" id="svg-zoom-out" title="Zoom out">-</button>
+              <span class="mono svg-zoom-val" id="svg-zoom-label">100%</span>
+              <button type="button" class="btn-ghost-xs" id="svg-zoom-in" title="Zoom in">+</button>
+              <button type="button" class="btn-ghost-xs" id="svg-bg-toggle" title="Toggle SVG background">Grid</button>
+            </div>
+
+            <button type="button" class="btn-ghost-xs" id="artifact-reload-btn" title="Reload preview">Reload</button>
+            <button type="button" class="btn-ghost-xs" id="artifact-copy-btn" title="Copy source">Copy</button>
+            <button type="button" class="btn-ghost-xs" id="artifact-download-btn" title="Download file">Save</button>
+            <button type="button" class="btn-ghost-xs" id="artifact-open-btn" title="Open in new tab">Pop out</button>
+            <button type="button" class="btn-icon-sm" id="artifact-close-btn" title="Close artifact panel" aria-label="Close">&times;</button>
+          </div>
+        </div>
+
+        <div class="artifact-body">
+          <div id="artifact-preview-stage" class="artifact-preview-stage">
+            <div id="iframe-stage-wrap" class="iframe-stage-wrap">
+              <iframe
+                id="artifact-iframe"
+                class="artifact-iframe"
+                sandbox="allow-scripts allow-modals"
+                title="HTML Artifact Preview"
+              ></iframe>
+            </div>
+            <div id="artifact-svg-stage" class="artifact-svg-stage bg-grid hidden">
+              <div id="artifact-svg-inner" class="artifact-svg-inner"></div>
+            </div>
+            <div id="artifact-image-stage" class="artifact-image-stage hidden">
+              <img id="artifact-image-el" alt="Generated artifact image" />
+            </div>
+          </div>
+
+          <div id="artifact-source-stage" class="artifact-source-stage hidden">
+            <pre class="artifact-source-pre"><code id="artifact-source-code"></code></pre>
+          </div>
+
+          <!-- Collapsible Live Sandbox Console Footer -->
+          <div id="artifact-console" class="artifact-console">
+            <div class="console-bar" id="console-bar">
+              <button type="button" id="console-toggle-btn" class="console-toggle-btn" aria-expanded="false">
+                <svg class="console-chevron" width="11" height="11" viewBox="0 0 12 12" fill="none">
+                  <path d="M4.2 2.5L7.8 6L4.2 9.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <span>Console</span>
+                <span class="badge-count" id="console-log-count">0</span>
+                <span class="badge-err hidden" id="console-err-count">0 err</span>
+              </button>
+              <div class="console-actions">
+                <button type="button" id="console-fix-btn" class="btn-accent-xs hidden" title="Send captured console error to Pi to fix">Fix with Pi</button>
+                <button type="button" id="console-clear-btn" class="btn-ghost-xs">Clear</button>
+              </div>
+            </div>
+            <div id="console-logs-body" class="console-logs-body hidden"></div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Working Directory Modal -->
+  <div id="workdir-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="workdir-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="workdir-modal-title">Working Directory</h2>
+        <button type="button" class="btn-icon-sm" data-close-modal="workdir-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">Pi executes file edits and shell commands relative to this directory. Changing it restarts the Pi RPC session cleanly.</p>
+        <label class="field-label" for="workdir-input">Directory path</label>
+        <input type="text" id="workdir-input" class="text-input mono" placeholder="/path/to/your/workspace" />
+        <div class="preset-row" id="workdir-presets"></div>
+        <div id="workdir-error" class="form-error hidden"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn-ghost" data-close-modal="workdir-modal">Cancel</button>
+        <button type="button" class="btn-primary" id="workdir-apply-btn">Apply Directory</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Workspace File Inspector Modal -->
+  <div id="files-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="files-modal-title">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-head">
+        <div>
+          <h2 id="files-modal-title">Workspace File Inspector</h2>
+          <div id="files-breadcrumb" class="mono muted-sm"></div>
+        </div>
+        <div class="modal-head-actions">
+          <button type="button" class="btn-ghost-xs" id="files-up-btn">Up</button>
+          <button type="button" class="btn-ghost-xs" id="files-refresh-btn">Refresh</button>
+          <button type="button" class="btn-icon-sm" data-close-modal="files-modal">&times;</button>
+        </div>
+      </div>
+      <div class="files-split">
+        <div id="files-list" class="files-list"></div>
+        <div class="file-viewer">
+          <div class="file-viewer-head">
+            <span id="file-viewer-name" class="mono">Select a file to inspect</span>
+            <div class="file-viewer-actions">
+              <button type="button" id="file-insert-ref-btn" class="btn-ghost-xs hidden">Insert Reference</button>
+              <button type="button" id="file-preview-artifact-btn" class="btn-ghost-xs hidden">Open in Preview</button>
+            </div>
+          </div>
+          <pre id="file-viewer-content" class="file-viewer-pre"><code></code></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rename Session Modal -->
+  <div id="rename-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rename-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="rename-modal-title">Rename Current Session</h2>
+        <button type="button" class="btn-icon-sm" data-close-modal="rename-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-label" for="rename-input">Session display name</label>
+        <input type="text" id="rename-input" class="text-input" placeholder="e.g., Strata Studio Refactor" />
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn-ghost" data-close-modal="rename-modal">Cancel</button>
+        <button type="button" class="btn-primary" id="rename-apply-btn">Save Name</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Image Lightbox Modal -->
+  <div id="lightbox-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="lightbox-card">
+      <button type="button" class="btn-icon-sm lightbox-close" data-close-modal="lightbox-modal">&times;</button>
+      <img id="lightbox-img" alt="Attached preview" />
+    </div>
+  </div>
+
+  <!-- Ctrl+K Quick Command Palette Modal -->
+  <div id="cmd-palette-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Quick Command Palette">
+    <div class="palette-card">
+      <div class="palette-search-row">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M10.7 10.7L14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+        <input type="text" id="cmd-palette-input" class="palette-input" placeholder="Search modes, context tiers, skills, actions, sessions..." autocomplete="off" />
+        <kbd class="kbd-chip">Esc</kbd>
+      </div>
+      <div id="cmd-palette-list" class="palette-list" role="listbox"></div>
+      <div class="palette-foot mono muted-sm">
+        <span>↑↓ navigate · Enter execute · Esc close</span>
+        <span id="cmd-palette-count">0 items</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Keyboard Shortcuts Modal -->
+  <div id="shortcuts-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shortcuts-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="shortcuts-modal-title">Keyboard Shortcuts</h2>
+        <button type="button" class="btn-icon-sm" data-close-modal="shortcuts-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="shortcuts-grid">
+          <div class="shortcut-row"><span>Quick Command Palette</span><kbd class="kbd-chip">Ctrl+K</kbd></div>
+          <div class="shortcut-row"><span>Keyboard Shortcuts</span><kbd class="kbd-chip">?</kbd></div>
+          <div class="shortcut-row"><span>Toggle Sidebar</span><kbd class="kbd-chip">Ctrl+B</kbd></div>
+          <div class="shortcut-row"><span>Send / Steer Prompt</span><kbd class="kbd-chip">Enter</kbd></div>
+          <div class="shortcut-row"><span>New Line in Composer</span><kbd class="kbd-chip">Shift+Enter</kbd></div>
+          <div class="shortcut-row"><span>Slash Commands &amp; Skills</span><kbd class="kbd-chip">/</kbd></div>
+          <div class="shortcut-row"><span>Paste Vision Image</span><kbd class="kbd-chip">Ctrl+V</kbd></div>
+          <div class="shortcut-row"><span>Close Popover / Modal</span><kbd class="kbd-chip">Esc</kbd></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
