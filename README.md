@@ -19,7 +19,7 @@
 
 | Headline Metric (Measured on RTX 4060 8 GB + 32 GB RAM) | Result |
 |---|---|
-| **262K Context Decode Speed** (`GSQ-RCO IQ3_XXS`, Q8_0 Engram, Dec 7 MTP-Q4) | **95.8 – 102.9 tok/s** (peak **111.6 tok/s** live) |
+| **262K Allocated Decode Speed** (`GSQ-RCO IQ3_XXS`, Q8_0 Engram, Dec 7 MTP-Q4, short prompts) | **95.8 – 102.9 tok/s** (peak **111.6 tok/s** live) |
 | **Long-Context Prefill & Recall** (`k8v4` KV, `--kv-resident 20480`) | **1,585 tok/s** (4K) · **1,871 tok/s** (19K) · **Needle PASS** |
 | **Dec 7, 2026 MTP Speedup** (`--mtp-q4 all --spec 3` vs lookup baseline) | **+35% to +44%** (75–84% draft acceptance) |
 | **Multimodal Vision Overhead** (`strata-vision.exe`, 6 CPU threads) | **1.26 s / image** · **0 MiB VRAM** |
@@ -67,6 +67,14 @@ Running a 35B-parameter MoE model with a **262,144-token context window**, **Q8_
 - **19K long-context prefill (measured at 262K Q8_0):** **1,871 tok/s** (Needle PASS).
 - **Peak live Studio v3.0 session speed (measured):** **111.6 tok/s** during real tool-calling & artifact generation.
 - **Vision latency (measured):** **1.26 s / image** on 6 CPU threads with **0 VRAM** impact.
+
+> **Benchmark Methodology & Filled-Context Caveat (Important)**
+> - **Allocated vs. Filled Context:** The **95.8–105.4 tok/s** decode numbers across `32K / 65K / 131K / 262K` were measured on **short coding prompts (`42–49` prompt tokens, `240` generated tokens)** with the full context window allocated. This proves that allocating a 262K window does **not** penalize everyday speed.
+> - **Filled-Context Decode Scaling:** Decode slows down as active context fills, especially once context exceeds the `--kv-resident 20480` VRAM KV window and offloaded KV streams from system RAM over PCIe (**measured `13.1 GB/s`** host→device on this PC). Measured filled-context points from our logs:
+>   - **`4,902` prompt tokens** (`262K` Q8_0 + Dec 7 MTP, 12-token needle reply): **`71.5 tok/s`** decode (`1,584.5 tok/s` prefill, 90.2% KV hits in VRAM).
+>   - **`18,933` prompt tokens** (`262K` Q8_0, no-MTP run, 22-token needle burst): **`26.1 tok/s`** decode (`1,870.6 tok/s` prefill).
+>   - **Not benchmarked:** Deep full-fill decode at `100K–262K` active tokens was not benchmarked.
+> - **Why We Ship Both `32K` and `262K` Profiles:** `32K (100% VRAM)` stays fastest when heavily filled (zero KV PCIe streaming), while `262K` is paired in Studio WebUI v3.0 with **Pi Auto-Compact** and the **12K Smart Guard output trimmer** so everyday turns remain in the fast VRAM-resident zone while large codebases/files never hit a hard context crash.
 
 ---
 

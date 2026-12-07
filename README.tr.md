@@ -27,6 +27,14 @@ Tüm rakamlar gerçek çalıştırma ile **ölçülmüştür** (tahmin değildir
 ### Context Ölçekleme (`32K` → `262K`)
 ![Context Penceresi Ölçekleme Grafiği](docs/assets/03-context-tiers-chart.png)
 
+> **Ölçüm Metodolojisi ve Dolu Context Notu (Şeffaflık)**
+> - **Ayrılmış (Allocated) vs. Dolu (Filled) Context:** `32K / 65K / 131K / 262K` profillerindeki **95,8–105,4 tok/s** decode hızları, tam context penceresi bellekte ayrılmışken **kısa kodlama istemleriyle (`42–49` token giriş, `240` token üretim)** ölçülmüştür. Bu, 262K pencere açmanın günlük hızı düşürmediğini kanıtlar.
+> - **Dolu Context'te Hız Davranışı:** Aktif context doldukça — özellikle `--kv-resident 20480` VRAM KV penceresi aşıldığında ve KV önbelleği sistem RAM'inden PCIe üzerinden (**bu PC'de ölçülen `13,1 GB/s`**) akmaya başladığında — decode hızı düşer. Ham loglarımızdaki ölçülen dolu-context noktaları:
+>   - **`4.902` token dolu context** (`262K` Q8_0 + 7 Aralık MTP, 12 token needle yanıtı): **`71,5 tok/s`** decode (`1.584,5 tok/s` prefill).
+>   - **`18.933` token dolu context** (`262K` Q8_0, MTP kapalı test, 22 token needle yanıtı): **`26,1 tok/s`** decode (`1.870,6 tok/s` prefill).
+>   - **Ölçülmedi:** `100K–262K` arası tam dolu decode hızı test edilmemiştir.
+> - **Neden Hem `32K` Hem `262K` Var?** `32K (%100 VRAM)` tamamen dolduğunda bile PCIe KV akışı olmadığı için en hızlı kalır; `262K` profili ise Studio WebUI v3.0 içindeki **Pi Auto-Compact** ve **12K Smart Guard** ile birlikte çalışarak günlük turları hızlı VRAM bölgesinde tutarken büyük dosya/kod tabanlarında taşma hatası almadan çalışmanı sağlar.
+
 ### 7 Aralık MTP Hız Artışı
 ![MTP Hız Artışı Grafiği](docs/assets/02-mtp-speedup-chart.png)
 
